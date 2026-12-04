@@ -419,7 +419,7 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
 </style>
 </head>
 <body>
-<a class="skip-link" href="#mainContent">Skip to main content</a>
+<a class="skip-link" href="#page-overview" onclick="const m=document.querySelector('main.page-view.active');if(m){m.setAttribute('tabindex','-1');m.focus();}return false;">Skip to main content</a>
 
 <nav id="mainNav" aria-label="Primary navigation">
   <div class="nav-inner">
