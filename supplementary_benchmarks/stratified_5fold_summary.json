@@ -1,0 +1,14 @@
+{
+  "auroc": 0.961,
+  "auroc_sd": 0.0009,
+  "accuracy": 0.9239,
+  "accuracy_sd": 0.0013,
+  "mcc": 0.8268,
+  "mcc_sd": 0.0031,
+  "sensitivity": 0.8494,
+  "sensitivity_sd": 0.0062,
+  "specificity": 0.9611,
+  "specificity_sd": 0.0029,
+  "f1": 0.8815,
+  "threshold": 0.4
+}

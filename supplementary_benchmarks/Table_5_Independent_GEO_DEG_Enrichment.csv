@@ -1,0 +1,5 @@
+Dataset,Stress_Pathogen_System,Samples,Universe_Genes,Up_DEGs,PredPos_in_DEGs,PredNeg_in_DEGs,Odds_Ratio,P_value
+GSE56094,P. syringae DC3000 (Biotic),156,9999,328,218,110,3.614,3.203024486250977e-29
+GSE46758,Heat + Drought + Virus (Abiotic + Biotic Combined),16,17076,720,193,527,1.033,0.3684970794291194
+GSE21920,P. syringae Malaga (Biotic),24,21023,240,120,120,1.575,0.0003130427899851119
+GSE5684,Botrytis cinerea (Fungal Biotic),12,21023,313,124,189,1.028,0.4273598554931274

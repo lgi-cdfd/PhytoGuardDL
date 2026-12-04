@@ -1,0 +1,5 @@
+# Data & Code Availability Statement (NAR Format)
+
+**Web Server:** PhytoGuardDL is freely accessible without login or registration at `https://phytoguarddl.cdfd.org.in`, guaranteed to be maintained for at least five years.  
+**Source Code & Trained Models:** All web server source code, 496-D feature extraction scripts, REST API Python client (`phytoguarddl_client.py`), Dockerfile, trained 5-model stacking ensemble weights (`phytoguarddl_stress_defense_production_ensemble.pkl`), and 28 supplementary validation/benchmark tables are openly available under the MIT License at `https://github.com/lgi-cdfd/PhytoGuardDL` and permanently archived at Zenodo (`https://doi.org/10.5281/zenodo.[INSERT_MINTED_ID]`) with cryptographic verification in `CHECKSUMS.sha256`.  
+**Third-Party Reference Transcriptomes:** Differential expression validation cohorts were obtained from NCBI Gene Expression Omnibus accessions `GSE56094`, `GSE18978`, `GSE5621`, `GSE5623`, `GSE5624`, `GSE5628`, `GSE21920`, `GSE5684`, and `GSE46758`.

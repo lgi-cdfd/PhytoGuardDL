@@ -16,6 +16,7 @@ Phase II: Multi-Class Functional Mechanism & Localization Engine:
 
 import argparse
 import datetime
+import html
 import io
 import json
 import math
@@ -25,6 +26,7 @@ import re
 import smtplib
 import sys
 import time
+from collections import defaultdict
 import numpy as np
 from pathlib import Path
 from email.mime.text import MIMEText
@@ -33,32 +35,59 @@ from email.mime.application import MIMEApplication
 import uuid
 
 # FastAPI & Uvicorn
-from fastapi import FastAPI, HTTPException, BackgroundTasks
+from fastapi import FastAPI, HTTPException, BackgroundTasks, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_swagger_ui_html, get_redoc_html
 from fastapi.responses import FileResponse, StreamingResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 import uvicorn
 
-BASE_V2 = Path("/media/ramesh/LGI/PlantDefenseDL/PhytoGuardDL_v2_StressDefense")
-BASE = Path("/raid/ramesh/PlantDefenseDL/12042026")
-if not BASE.exists():
-    BASE = Path("/media/ramesh/LGI/PlantDefenseDL/12042026")
+BASE_V2 = Path(__file__).resolve().parent.parent
+BASE = BASE_V2
 
-RESULTS_DIR = BASE / "final_dataset/results_production"
-FEAT_DIR = BASE / "final_dataset/features"
 HTML_FILE = BASE_V2 / "webserver/PhytoGuardDL.html"
 EMAIL_DIR = BASE_V2 / "webserver/email_results"
 CONTACT_DIR = BASE_V2 / "webserver/contact_messages"
 JOBS_DIR = BASE_V2 / "webserver/job_store"
+GUIDE_DIR = BASE_V2 / "webserver/guide_assets"
+SAMPLE_FASTA_FILE = BASE_V2 / "examples/sample_proteins.fasta"
+CLIENT_PY_FILE = BASE_V2 / "phytoguarddl_client.py"
 
 EMAIL_DIR.mkdir(parents=True, exist_ok=True)
 CONTACT_DIR.mkdir(parents=True, exist_ok=True)
 JOBS_DIR.mkdir(parents=True, exist_ok=True)
+GUIDE_DIR.mkdir(parents=True, exist_ok=True)
 
-# Gmail Credentials
+# Simple in-memory IP rate limiter for email/contact endpoints (max 10 req / 10 min)
+_RATE_BUCKETS: Dict[str, List[float]] = defaultdict(list)
+_EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+_JOB_ID_RE = re.compile(r"^pg_job_[a-f0-9]{10}$")
+
+
+def _check_rate_limit(client_ip: str, bucket: str, max_calls: int = 10, window_s: int = 600) -> None:
+    now = time.time()
+    key = f"{bucket}:{client_ip}"
+    hits = [t for t in _RATE_BUCKETS[key] if now - t < window_s]
+    if len(hits) >= max_calls:
+        raise HTTPException(429, "Rate limit exceeded. Please wait before submitting again.")
+    hits.append(now)
+    _RATE_BUCKETS[key] = hits
+
+
+def _prune_old_jobs(max_age_days: int = 7) -> None:
+    cutoff = time.time() - max_age_days * 86400
+    try:
+        for p in JOBS_DIR.glob("pg_job_*.json"):
+            if p.stat().st_mtime < cutoff:
+                p.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+# Gmail Credentials (strictly via environment variables; never hardcode secrets)
 GMAIL_SENDER = os.getenv("GMAIL_USER", "akmlgi2021@gmail.com")
-GMAIL_PASSWORD = os.getenv("GMAIL_APP_PASSWORD", "varuaelzkvnhdnab")
+GMAIL_PASSWORD = os.getenv("GMAIL_APP_PASSWORD", "")
 SMTP_SERVER = "smtp.gmail.com"
 SMTP_PORT = 587
 
@@ -77,32 +106,61 @@ def load_compatible_model(model_path):
         return CompatibleUnpickler(f).load()
 
 
-# Load Production 5-Model DL+ML Stress & Defense Stacking Ensemble
+def _parse_xgb_base_score(raw_val) -> float:
+    if isinstance(raw_val, (int, float)):
+        return float(raw_val)
+    s = str(raw_val).strip()
+    if s.startswith("["):
+        parsed = json.loads(s)
+        return float(parsed[0]) if isinstance(parsed, list) and parsed else 0.5
+    return float(s)
+
+
+# Load Production 5-Model 496-D Stress & Defense Stacking Ensemble
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(BASE_V2 / "scripts"))
+from report_builder import generate_pdf_report_bytes, generate_html_report
 from importlib import import_module
 _feat496_mod = import_module("04_extract_stress_defense_pfam_channels")
 extract_496d_vector = _feat496_mod.extract_496d_vector
 
 prod_model_path = BASE_V2 / "models/phytoguarddl_stress_defense_production_ensemble.pkl"
-print(f"Loading Stress & Defense 5-Model DL+ML Ensemble from: {prod_model_path}")
+print(f"Loading Stress & Defense 5-Model 496-D Ensemble from: {prod_model_path}")
 
+MODEL_LOAD_ERROR: Optional[str] = None
 try:
-    with open(prod_model_path, "rb") as _mf:
-        prod_data = pickle.load(_mf)
+    prod_data = load_compatible_model(prod_model_path)
     mlp_model = prod_data["phase1_mlp"]
     scaler = prod_data["phase1_scaler"]
     xgb_model = prod_data["phase1_xgb"]
+    _xgb_cfg = json.loads(xgb_model.get_booster().save_config())
+    _xgb_bs = _parse_xgb_base_score(_xgb_cfg["learner"]["learner_model_param"]["base_score"])
+    xgb_margin_shift = math.log(0.5) if abs(_xgb_bs - 0.5) < 1e-6 else 0.0
     hgb_model = prod_data["phase1_hgb"]
     et_model = prod_data["phase1_et"]
     rf_model = prod_data["phase1_rf"]
     meta_lr_model = prod_data["phase1_meta_lr"]
     p2_axis_model = prod_data["phase2_multiclass_hgb"]
-    deploy_threshold = float(prod_data.get("deploy_threshold", 0.50))
-    print(f"  Successfully loaded 5-Model DL+ML Stress & Defense Ensemble. Threshold: {deploy_threshold:.4f}")
+    deploy_threshold = float(prod_data.get("deploy_threshold", 0.3731))
+    print(f"  Successfully loaded 5-Model 496-D Stress & Defense Ensemble. Threshold: {deploy_threshold:.4f} (XGB base_score={_xgb_bs:.4f})")
 except Exception as e:
-    print(f"Warning: Model loading error ({e}). Will use fallback until training finishes.")
+    MODEL_LOAD_ERROR = str(e)
+    print(f"ERROR: Production ensemble failed to load ({e}). Prediction endpoints will return HTTP 503.")
     mlp_model = scaler = xgb_model = hgb_model = et_model = rf_model = meta_lr_model = p2_axis_model = None
-    deploy_threshold = 0.50
+    xgb_margin_shift = 0.0
+    deploy_threshold = 0.3731
+
+
+def _predict_xgb_prob_batch(X_mat):
+    if xgb_margin_shift == 0.0:
+        return xgb_model.predict_proba(X_mat)[:, 1]
+    import xgboost as _xgb
+    margins = xgb_model.get_booster().predict(_xgb.DMatrix(X_mat), output_margin=True)
+    return 1.0 / (1.0 + np.exp(-(margins + xgb_margin_shift)))
+
+
+def _predict_xgb_prob(vec2d):
+    return float(_predict_xgb_prob_batch(vec2d)[0])
 
 # Amino Acid & Physicochemical Constants
 MW = {
@@ -121,6 +179,18 @@ STD_AA = list("ACDEFGHIKLMNPQRSTVWY")
 AA_MAP = {"J": "L", "B": "N", "Z": "Q", "O": "K", "U": "C", "X": "A"}
 VALID = set("ACDEFGHIKLMNPQRSTVWY")
 
+_CODON_TABLE = {
+    "TTT": "F", "TTC": "F", "TTA": "L", "TTG": "L", "CTT": "L", "CTC": "L", "CTA": "L", "CTG": "L",
+    "ATT": "I", "ATC": "I", "ATA": "I", "ATG": "M", "GTT": "V", "GTC": "V", "GTA": "V", "GTG": "V",
+    "TCT": "S", "TCC": "S", "TCA": "S", "TCG": "S", "CCT": "P", "CCC": "P", "CCA": "P", "CCG": "P",
+    "ACT": "T", "ACC": "T", "ACA": "T", "ACG": "T", "GCT": "A", "GCC": "A", "GCA": "A", "GCG": "A",
+    "TAT": "Y", "TAC": "Y", "TAA": "*", "TAG": "*", "CAT": "H", "CAC": "H", "CAA": "Q", "CAG": "Q",
+    "AAT": "N", "AAC": "N", "AAA": "K", "AAG": "K", "GAT": "D", "GAC": "D", "GAA": "E", "GAG": "E",
+    "TGT": "C", "TGC": "C", "TGA": "*", "TGG": "W", "CGT": "R", "CGC": "R", "CGA": "R", "CGG": "R",
+    "AGT": "S", "AGC": "S", "AGA": "R", "AGG": "R", "GGT": "G", "GGC": "G", "GGA": "G", "GGG": "G",
+}
+_REV_COMP = str.maketrans("ATCGN", "TAGCN")
+
 
 def clean_seq(seq):
     return "".join(AA_MAP.get(c, c) for c in seq.upper() if c in VALID or c in AA_MAP)
@@ -128,22 +198,94 @@ def clean_seq(seq):
 
 def is_dna_sequence(seq):
     raw_alpha = "".join(c for c in seq.upper() if c.isalpha())
-    if not raw_alpha:
+    if len(raw_alpha) < 45:
+        return False
+    distinct_nt = len(set(raw_alpha) & set("ATCGU"))
+    if distinct_nt < 3:
         return False
     nt_count = sum(raw_alpha.count(b) for b in "ATCGUN")
     return (nt_count / len(raw_alpha)) >= 0.85
 
 
+def translate_nucleotide_to_protein(seq):
+    """Translate intact CDS (Frame +1) or longest 6-frame ORF (>=30 aa) from DNA/mRNA."""
+    nt = "".join(c for c in seq.upper().replace("U", "T") if c in "ATCGN")
+    if len(nt) < 90:
+        raise ValueError(f"Nucleotide sequence too short ({len(nt)} bp). At least 90 bp coding region (>=30 aa) is required.")
+
+    def _tr(dna_str):
+        return "".join(_CODON_TABLE.get(dna_str[i : i + 3], "X") for i in range(0, len(dna_str) - (len(dna_str) % 3), 3))
+
+    # Prefer intact ATG-initiated Frame +1 CDS if free of internal stop codons
+    f1 = _tr(nt).rstrip("*")
+    if nt.startswith("ATG") and "*" not in f1 and len(f1) >= 30:
+        return f1, {"frame": "+1 (Direct CDS)", "nucleotide_bp": len(nt), "orf_start_nt": 1, "orf_end_nt": len(nt), "translated_aa": len(f1)}
+
+    # Scan all 6 reading frames for the longest uninterrupted ORF (preferring ATG-initiated ORFs)
+    rev = nt.translate(_REV_COMP)[::-1]
+    best_atg = ("", "+1", 1, len(nt))
+    best_any = ("", "+1", 1, len(nt))
+    for strand_lbl, s_nt in [("+", nt), ("-", rev)]:
+        L = len(s_nt)
+        for off in range(3):
+            aa_full = _tr(s_nt[off:])
+            pos = 0
+            for seg in aa_full.split("*"):
+                atg = seg.find("M")
+                if atg != -1 and len(seg) - atg >= 30:
+                    cand_m = seg[atg:]
+                    if len(cand_m) > len(best_atg[0]):
+                        s_idx = off + (pos + atg) * 3 + 1
+                        e_idx = min(L, s_idx + len(cand_m) * 3 - 1)
+                        best_atg = (cand_m, f"{strand_lbl}{off + 1}", s_idx, e_idx)
+                if len(seg) >= 30 and len(seg) > len(best_any[0]):
+                    s_idx = off + pos * 3 + 1
+                    e_idx = min(L, s_idx + len(seg) * 3 - 1)
+                    best_any = (seg, f"{strand_lbl}{off + 1}", s_idx, e_idx)
+                pos += len(seg) + 1
+
+    if len(best_atg[0]) >= 30:
+        return best_atg[0], {"frame": f"{best_atg[1]} (Longest ATG ORF)", "nucleotide_bp": len(nt), "orf_start_nt": best_atg[2], "orf_end_nt": best_atg[3], "translated_aa": len(best_atg[0])}
+    if "*" not in f1 and len(f1) >= 30:
+        return f1, {"frame": "+1 (Partial CDS)", "nucleotide_bp": len(nt), "orf_start_nt": 1, "orf_end_nt": len(nt), "translated_aa": len(f1)}
+    if len(best_any[0]) >= 30:
+        return best_any[0], {"frame": f"{best_any[1]} (Longest Partial ORF)", "nucleotide_bp": len(nt), "orf_start_nt": best_any[2], "orf_end_nt": best_any[3], "translated_aa": len(best_any[0])}
+    raise ValueError(f"No valid ORF >= 30 aa found across 6 reading frames in {len(nt)} bp nucleotide sequence.")
+
+
+def _exact_pi(seq):
+    n_k, n_r, n_h = seq.count("K"), seq.count("R"), seq.count("H")
+    n_d, n_e, n_c, n_y = seq.count("D"), seq.count("E"), seq.count("C"), seq.count("Y")
+    lo, hi = 0.0, 14.0
+    for _ in range(18):
+        ph = 0.5 * (lo + hi)
+        pos = (1.0 / (1.0 + 10.0 ** (ph - 8.6))) + n_k / (1.0 + 10.0 ** (ph - 10.8)) + n_r / (1.0 + 10.0 ** (ph - 12.5)) + n_h / (1.0 + 10.0 ** (ph - 6.5))
+        neg = (1.0 / (1.0 + 10.0 ** (3.6 - ph))) + n_d / (1.0 + 10.0 ** (3.9 - ph)) + n_e / (1.0 + 10.0 ** (4.1 - ph)) + n_c / (1.0 + 10.0 ** (8.5 - ph)) + n_y / (1.0 + 10.0 ** (10.1 - ph))
+        if pos - neg > 0:
+            lo = ph
+        else:
+            hi = ph
+    return round(0.5 * (lo + hi), 2)
+
+
 def compute_physchem_and_secondary_struct(seq):
     seq = clean_seq(seq)
     n = max(len(seq), 1)
-    aac = {a: seq.count(a) / n for a in STD_AA}
     mw = sum(MW.get(a, 110.0) for a in seq) - 18.02 * (n - 1)
     fwy = sum(seq.count(a) for a in "FWY") / n
     de = sum(seq.count(a) for a in "DE")
-    kr = sum(seq.count(a) for a in "HKR")
-    charge = kr - de
+    kr_net = sum(seq.count(a) for a in "KR")
+    charge = kr_net - de
     gravy = sum(KD.get(a, 0.0) for a in seq) / n
+
+    n_w, n_y, n_c = seq.count("W"), seq.count("Y"), seq.count("C")
+    ext_red = n_w * 5500 + n_y * 1490
+    ext_ox = ext_red + (n_c // 2) * 125
+
+    u_hyd = sum((KD.get(a, 0.0) + 4.5) / 9.0 for a in seq) / n
+    u_chg = abs(charge) / n
+    u_bound = 2.785 * u_hyd - 1.151
+    disorder_status = "Intrinsically Disordered (IDR)" if u_chg > u_bound else "Ordered / Globular Fold"
 
     helix_count = sum(seq.count(a) for a in "EALMQKR")
     sheet_count = sum(seq.count(a) for a in "VIYFWT")
@@ -152,9 +294,15 @@ def compute_physchem_and_secondary_struct(seq):
     return {
         "length": len(seq),
         "mw_kda": round(mw / 1000.0, 2),
+        "pi_est": _exact_pi(seq),
         "gravy": round(gravy, 4),
         "charge_ph7": round(charge, 2),
         "aromaticity": round(fwy, 4),
+        "ext_coeff_reduced": ext_red,
+        "ext_coeff_oxidized": ext_ox,
+        "uversky_hydropathy": round(u_hyd, 4),
+        "uversky_charge": round(u_chg, 4),
+        "disorder_status": disorder_status,
         "secondary_structure": {
             "alpha_helix_pct": round((helix_count / n) * 100, 1),
             "beta_sheet_pct": round((sheet_count / n) * 100, 1),
@@ -163,179 +311,93 @@ def compute_physchem_and_secondary_struct(seq):
     }
 
 
-def predict_phase2_functional_class(seq):
-    seq_clean = clean_seq(seq)
+def _detect_tm_helices_kd(seq_clean: str, win: int = 19, cutoff: float = 1.6) -> List[tuple]:
+    """Identify non-overlapping putative transmembrane helices (mean KD >= 1.6 over 19 aa, after aa 25)."""
     n = len(seq_clean)
-
-    # 1. Signal Peptide & Transmembrane Helices
-    n_term = seq_clean[:30]
-    hydrophobic_ratio = sum(n_term.count(a) for a in "LIVMFWAA") / max(len(n_term), 1)
-    has_signal_peptide = (seq_clean.startswith("M") or seq_clean.startswith("MA") or seq_clean.startswith("MK")) and hydrophobic_ratio >= 0.50
-    tm_matches = len(re.findall(r"[LIVMFWAA]{18,24}", seq_clean[30:]))
-    tm_count = min(12, tm_matches)
-
-    # 2. Comprehensive Bioinformatic Domain Motif Scanning
-    raw_locs = []
-
-    # A. Leucine-Rich Repeats (LRR)
-    for m in re.finditer(r"L..L..L.L..[NCS]..L|L..L..L..L", seq_clean):
-        raw_locs.append(("Leucine-Rich Repeat (LRR)", m.start() + 1, m.end()))
-
-    # B. Kinase Domain (Intracellular / RLK)
-    for m in re.finditer(r"HRD[VK]|DFG|VAVK|APE|HD.L|C.W.G", seq_clean):
-        raw_locs.append(("Kinase Domain Motif", m.start() + 1, m.end()))
-
-    # C. NBS-ARC Domain (Central NLR)
-    nbs_found = False
-    for m in re.finditer(r"G..G.GKT|G.G..GKT|KFL|W.LV|MHD|P-loop", seq_clean):
-        raw_locs.append(("NBS-ARC / P-loop Domain", m.start() + 1, m.end()))
-        nbs_found = True
-
-    # D. N-Terminal NLR Subtypes (TIR, CC, RPW8)
-    n_term_300 = seq_clean[:300]
-    has_tir = bool(re.search(r"[FYW]D.F.S|WR.L|WCL|FL..R|[LIVM]..[FYW]D|G.AF|TIR|ED..[LIVM]..S|MASS", n_term_300))
-    has_rpw8 = bool(re.search(r"RPW8|[QM]..[ER]..[LK]..[WD]|ADR1|NRG1", n_term_300))
-
-    nlr_subtype = None
-    if nbs_found or any(k in seq_clean[:100] for k in ["NLR", "RPS", "RPM", "RPP", "MLA", "RGA", "ADR1", "NRG1"]):
-        if has_tir:
-            nlr_subtype = "TNL"
-            m = re.search(r"[FYW]D.F.S|WR.L|WCL|FL..R|[LIVM]..[FYW]D|G.AF|TIR|ED..[LIVM]..S|MASS", n_term_300)
-            s_res, e_res = (m.start() + 1, m.end()) if m else (1, min(210, n))
-            raw_locs.append(("Toll/Interleukin-1 Receptor (TIR) Domain", s_res, e_res))
-        elif has_rpw8:
-            nlr_subtype = "RNL"
-            m = re.search(r"RPW8|[QM]..[ER]..[LK]..[WD]|ADR1|NRG1", n_term_300)
-            s_res, e_res = (m.start() + 1, m.end()) if m else (1, min(180, n))
-            raw_locs.append(("RPW8 Resistance Domain", s_res, e_res))
+    if n < 25 + win:
+        return []
+    peaks = []
+    i = 25
+    while i <= n - win:
+        seg = seq_clean[i : i + win]
+        mean_kd = sum(KD.get(a, 0.0) for a in seg) / win
+        if mean_kd >= cutoff:
+            start = i + 1
+            end = i + win
+            # Extend contiguous peak
+            j = i + 1
+            while j <= n - win:
+                if sum(KD.get(a, 0.0) for a in seq_clean[j : j + win]) / win >= cutoff:
+                    end = j + win
+                    j += 1
+                else:
+                    break
+            peaks.append((start, end))
+            i = end
         else:
-            nlr_subtype = "CNL"
-            m = re.search(r"[EDEK][LIVMFEA]{2}[EDEK][LIVMFEA]{3}|E..E..L|MAE|M.E", n_term_300)
-            s_res, e_res = (m.start() + 1, m.end()) if m else (1, min(145, n))
-            raw_locs.append(("Coiled-Coil (CC) Domain", s_res, e_res))
+            i += 1
+    return peaks[:12]
 
-    # E. Extracellular Sensing Domains (LysM, WAK, Lectin)
-    for m in re.finditer(r"C..[DG]..C|LysM|[LIVM]..C..[DG]..C", seq_clean[:350]):
-        raw_locs.append(("Lysin Motif (LysM) Domain", m.start() + 1, m.end()))
-    for m in re.finditer(r"C.C..G|EGF|WAK|C..C..[FYW]", seq_clean[:400]):
-        raw_locs.append(("Wall-Associated Kinase (WAK / EGF) Domain", m.start() + 1, m.end()))
-    for m in re.finditer(r"G..D.V|L-Lectin|SD1|B-Lectin", seq_clean[:380]):
-        raw_locs.append(("Lectin Carbohydrate-Binding Domain", m.start() + 1, m.end()))
 
-    # F. WRKY & Transcription Factors
-    for m in re.finditer(r"WRKYGQK|WRKY", seq_clean):
-        raw_locs.append(("WRKY DNA-Binding Domain", m.start() + 1, m.end()))
-    for m in re.finditer(r"C..C.{3,5}H.{3,5}H|C..C.{3,5}H.{3,5}C", seq_clean):
-        raw_locs.append(("Zinc Finger (C2H2 / C2HC) Motif", m.start() + 1, m.end()))
+def _detect_signal_peptide_kd(seq_clean: str) -> bool:
+    """Putative N-terminal signal peptide proxy: starts with M and has a 15-aa hydrophobic core (KD >= 1.5) in aa 1-30."""
+    if not seq_clean.startswith("M") or len(seq_clean) < 25:
+        return False
+    n30 = seq_clean[:30]
+    for i in range(0, len(n30) - 14):
+        if sum(KD.get(a, 0.0) for a in n30[i : i + 15]) / 15.0 >= 1.5:
+            return True
+    return False
 
-    # G. PR-Proteins & Defensins
-    for m in re.finditer(r"CPDQVK|QANAVD|VCRDPN|YKCNA", seq_clean):
-        raw_locs.append(("PR-1 Pathogenesis-Related Domain", m.start() + 1, m.end()))
-    for m in re.finditer(r"C.{4,10}C.{3,5}C.{9,14}C", seq_clean):
-        raw_locs.append(("Plant Defensin Antimicrobial Domain", m.start() + 1, m.end()))
-    for m in re.finditer(r"C..G..C..C|G.C..C", seq_clean):
-        raw_locs.append(("Thaumatin-Like (PR-5) Domain", m.start() + 1, m.end()))
-    for m in re.finditer(r"GWN|E.D.I|G.Y.C", seq_clean):
-        raw_locs.append(("Beta-1,3-Glucanase (PR-2) Domain", m.start() + 1, m.end()))
-    for m in re.finditer(r"NYNYG|C..C..C..C", seq_clean):
-        raw_locs.append(("Plant Chitinase (PR-3/4) Domain", m.start() + 1, m.end()))
-    for m in re.finditer(r"G..G.G|K.E.V", seq_clean[:250]):
-        raw_locs.append(("Bet v 1 / Pathogenesis-Related (PR-10) Domain", m.start() + 1, m.end()))
 
-    # H. Enzymes & ROS Burst Generators
-    for m in re.finditer(r"FAGD|GPPG|HEFD|HPFT", seq_clean):
-        raw_locs.append(("NADPH Oxidase / RBOH Catalytic Domain", m.start() + 1, m.end()))
-    for m in re.finditer(r"H.D..A|R.A..H", seq_clean):
-        raw_locs.append(("Plant Class III Peroxidase Domain", m.start() + 1, m.end()))
+def predict_phase2_functional_class(seq):
+    """Evidence-based motif, topology, and functional class annotation (curated sequence signatures + KD windows)."""
+    seq_clean = clean_seq(seq)
 
-    # -------------------------------------------------------------------------
-    # Pillar 2: Residue-Level Catalytic & Functional Sub-Domain Motif Resolution
-    # -------------------------------------------------------------------------
-    catalytic_motifs = []
-    
-    # 1. P-loop (Walker A)
-    for m in re.finditer(r"[Gg].{4}[Gg][Kk][Tt][Ss]", seq_clean):
-        catalytic_motifs.append({
-            "motif_name": "P-loop (Walker A)",
-            "pattern": "[Gg]....[Gg][Kk][Tt][Ss]",
-            "start_res": m.start() + 1,
-            "end_res": m.end(),
-            "matched_seq": m.group(0),
-            "significance": "ATP / GTP binding pocket essential for NLR activation",
-            "status": "ACTIVE / FUNCTIONAL"
-        })
+    # 1. Kyte-Doolittle Sliding-Window Signal Peptide & TM Helix Proxies
+    has_signal_peptide = _detect_signal_peptide_kd(seq_clean)
+    tm_intervals = _detect_tm_helices_kd(seq_clean)
+    tm_count = len(tm_intervals)
 
-    # 2. Walker B
-    for m in re.finditer(r"[VvLlIFA]{2}[Dd][Dd][WwYyFf]", seq_clean):
-        catalytic_motifs.append({
-            "motif_name": "Walker B Motif",
-            "pattern": "[VvLl]{2}DD[WwYy]",
-            "start_res": m.start() + 1,
-            "end_res": m.end(),
-            "matched_seq": m.group(0),
-            "significance": "Mg²⁺ coordination and ATP hydrolysis",
-            "status": "ACTIVE / FUNCTIONAL"
-        })
+    # 2. Strict Curated Sequence Motif Scanning (aligned with STRESS_DEFENSE_MOTIFS; zero gene-name or 3-mer regexes)
+    raw_locs = []
+    for s_tm, e_tm in tm_intervals:
+        raw_locs.append(("Putative Transmembrane Helix (KD >= 1.6)", s_tm, e_tm))
 
-    # 3. GLPL Motif
-    for m in re.finditer(r"[Gg][Ll][Pp][Ll]", seq_clean):
-        catalytic_motifs.append({
-            "motif_name": "GLPL Hydrophobic Motif",
-            "pattern": "GLPL",
-            "start_res": m.start() + 1,
-            "end_res": m.end(),
-            "matched_seq": m.group(0),
-            "significance": "Hydrophobic core maintaining off-state conformation",
-            "status": "ACTIVE / FUNCTIONAL"
-        })
-
-    # 4. TIR NADase Catalytic Site
-    for m in re.finditer(r"[DNE][FHW][VLI]E[VLI].{2}E", seq_clean[:350]):
-        catalytic_motifs.append({
-            "motif_name": "TIR NADase Catalytic Site",
-            "pattern": "[DNE][FHW][VLI]E[VLI]..E",
-            "start_res": m.start() + 1,
-            "end_res": m.end(),
-            "matched_seq": m.group(0),
-            "significance": "Essential Glutamate (E86) for NAD⁺ cleavage and cell death",
-            "status": "ACTIVE / FUNCTIONAL"
-        })
-
-    # 5. HRD Catalytic Loop
-    for m in re.finditer(r"[Hh][Rr][Dd]", seq_clean):
-        catalytic_motifs.append({
-            "motif_name": "HRD Catalytic Loop",
-            "pattern": "HRD",
-            "start_res": m.start() + 1,
-            "end_res": m.end(),
-            "matched_seq": m.group(0),
-            "significance": "Kinase catalytic loop (distinguishes active Kinases from Pseudokinases)",
-            "status": "ACTIVE KINASE"
-        })
-
-    # 6. DFG Activation Loop
-    for m in re.finditer(r"[Dd][Ff][Gg]", seq_clean):
-        catalytic_motifs.append({
-            "motif_name": "DFG Activation Loop",
-            "pattern": "DFG",
-            "start_res": m.start() + 1,
-            "end_res": m.end(),
-            "matched_seq": m.group(0),
-            "significance": "Activation loop controlling kinase ON/OFF structural states",
-            "status": "ACTIVE KINASE"
-        })
-
-    # 7. WRKYGQK Core Heptapeptide
-    for m in re.finditer(r"WRKYGQK|WRKYG[QKR][KRE]", seq_clean):
-        catalytic_motifs.append({
-            "motif_name": "WRKYGQK Core Heptapeptide",
-            "pattern": "WRKYGQK",
-            "start_res": m.start() + 1,
-            "end_res": m.end(),
-            "matched_seq": m.group(0),
-            "significance": "Essential heptapeptide for W-box (TTGACC/T) DNA binding",
-            "status": "FUNCTIONAL DNA BINDING"
-        })
+    motif_rules = [
+        ("Leucine-Rich Repeat (LRR)", r"L[A-Z]{2}L[A-Z]L[A-Z]{2}N[A-Z]L"),
+        ("Protein Kinase Catalytic Domain", r"[LIVMFYC][A-Z][HY][A-Z]D[LIVMFY]K[A-Z]{2}N|DFG[A-Z]{2}[SA]|[LIV]G[A-Z]G[A-Z]{2}G[A-Z]V"),
+        ("NB-ARC / Walker A-B Domain", r"G[A-Z]{2}G[A-Z]GK[ST]|[LIVMFY]{4}DD[LIVMFYW]|G[LIVM]PL[A-Z]{2}[LIVM]|MHD[LIVMFY][LIVM]"),
+        ("TIR Domain Motif", r"[FY]D[A-Z]F[LIVM]S[FY]|G[A-Z]D[A-Z]{2}L[A-Z]{2}W"),
+        ("Coiled-Coil EDVID Motif", r"ED[LIVM]{2}D"),
+        ("RPW8 Resistance Motif", r"R[A-Z]{2}W[A-Z]{2}[LIVM]{2}[DE]"),
+        ("LysM Receptor Motif", r"Y[A-Z]{2}[LIVM]P[A-Z]{2}[ST]G"),
+        ("WAK / EGF-Like Motif", r"C[A-Z]{3,5}C[A-Z]{4,6}C[A-Z]{3,5}C"),
+        ("Lectin Domain Motif", r"[FYW][A-Z]{2}D[A-Z]G[A-Z]{2}[LIVM]"),
+        ("WRKY DNA-Binding Domain", r"WRKYG[QK]K"),
+        ("AP2 / DREB Cold-Drought Motif", r"PK[KR]PAGR[KT]KFRETRHP|RG[A-Z]{2}R[A-Z]{2}GKW"),
+        ("NAC DNA-Binding Motif", r"WKATG[A-Z]DK"),
+        ("bZIP TGA Motif", r"N[A-Z]{2}AA[A-Z]{2}[RK]R"),
+        ("PR-1 CAP Motif", r"GHYTQ[LIVM]VW"),
+        ("Plant Defensin Cysteine Motif", r"C[A-Z]{3,10}C[A-Z]{3,6}C[A-Z]{3}C[A-Z]{6,10}C"),
+        ("Thaumatin-Like (PR-5) Motif", r"G[A-Z]G[A-Z]C[A-Z]TGDC"),
+        ("Beta-1,3-Glucanase (PR-2) Motif", r"[LIVM]E[LIVM]GNE"),
+        ("Chitinase (PR-3/4) Motif", r"C[A-Z]{4,5}FY[ST][A-Z]{3}[FY][A-Z]{5}C"),
+        ("NADPH Oxidase / RBOH Motif", r"G[A-Z]G[A-Z]{2}PF[A-Z]{3}P"),
+        ("Class III Peroxidase Heme Motif", r"[DE][LIVM]V[A-Z]L[SA]G[A-Z]HT"),
+        ("HSP70 Chaperone Motif", r"[LIVM]DLGTT[NS]S|[LIVMFY][LIVM]VGG[ST]TR"),
+        ("HSP20 Alpha-Crystallin Motif", r"[LIVM][A-Z]L[A-Z]GVL[ST][LIVM]"),
+        ("HSF DNA-Binding Motif", r"W[A-Z]{2}N[A-Z]{2}SF[LIVM]V"),
+        ("Dehydrin / LEA Motif", r"EKKGIM[DE]KIKEKLPG|[DE]EYGNP"),
+        ("Aquaporin NPA Motif", r"NPA[LIVM][ST]"),
+        ("Na+/H+ Antiporter (NHX/SOS1) Motif", r"FF[LIVM]Y[LIVM]LPP[LIVM]{2}F"),
+        ("Superoxide Dismutase (SOD) Motif", r"G[FY]H[LIVM]H[A-Z][FY]GD|DVWEHAYY"),
+        ("Catalase Active Motif", r"R[LIVM]FSY[A-Z]DTQ"),
+        ("PP2C ABA Core Phosphatase Motif", r"DG[A-Z]G[A-Z]{2}G[A-Z]{2}[AV]"),
+    ]
+    for dname, pat in motif_rules:
+        for m in re.finditer(pat, seq_clean):
+            raw_locs.append((dname, m.start() + 1, m.end()))
 
     domain_summary = []
     if raw_locs:
@@ -350,352 +412,164 @@ def predict_phase2_functional_class(seq):
                 "count": len(locs),
             })
 
-    # Class Scoring & Specific Class Titles
-    lrr_cnt = sum(1 for d in domain_summary if "LRR" in d["domain_name"])
-    kinase_cnt = sum(1 for d in domain_summary if "Kinase" in d["domain_name"])
-    nbs_cnt = sum(1 for d in domain_summary if "NBS-ARC" in d["domain_name"] or "TIR" in d["domain_name"] or "Coiled-Coil" in d["domain_name"] or "RPW8" in d["domain_name"])
-    wrky_cnt = sum(1 for d in domain_summary if "WRKY" in d["domain_name"] or "Zinc Finger" in d["domain_name"])
-    pr_cnt = sum(1 for d in domain_summary if any(k in d["domain_name"] for k in ["PR-1", "Defensin", "Thaumatin", "Glucanase", "Chitinase", "PR-10"]))
-    lysm_cnt = sum(1 for d in domain_summary if "LysM" in d["domain_name"])
-    wak_cnt = sum(1 for d in domain_summary if "WAK" in d["domain_name"])
-    lectin_cnt = sum(1 for d in domain_summary if "Lectin" in d["domain_name"])
-    ros_cnt = sum(1 for d in domain_summary if "RBOH" in d["domain_name"] or "Peroxidase" in d["domain_name"])
+    dnames = {d["domain_name"] for d in domain_summary}
+    has_lrr = "Leucine-Rich Repeat (LRR)" in dnames
+    has_kinase = "Protein Kinase Catalytic Domain" in dnames
+    has_nbs = "NB-ARC / Walker A-B Domain" in dnames
+    has_tir = "TIR Domain Motif" in dnames
+    has_cc = "Coiled-Coil EDVID Motif" in dnames
+    has_rpw8 = "RPW8 Resistance Motif" in dnames
+    has_lysm = "LysM Receptor Motif" in dnames
+    has_wak = "WAK / EGF-Like Motif" in dnames
+    has_lectin = "Lectin Domain Motif" in dnames
+    has_tf = bool(dnames & {"WRKY DNA-Binding Domain", "AP2 / DREB Cold-Drought Motif", "NAC DNA-Binding Motif", "bZIP TGA Motif", "HSF DNA-Binding Motif"})
+    has_pr = bool(dnames & {"PR-1 CAP Motif", "Plant Defensin Cysteine Motif", "Thaumatin-Like (PR-5) Motif", "Beta-1,3-Glucanase (PR-2) Motif", "Chitinase (PR-3/4) Motif"})
+    has_ros = bool(dnames & {"NADPH Oxidase / RBOH Motif", "Class III Peroxidase Heme Motif", "Superoxide Dismutase (SOD) Motif", "Catalase Active Motif"})
+    has_hsp = bool(dnames & {"HSP70 Chaperone Motif", "HSP20 Alpha-Crystallin Motif"})
+    has_transporter = bool(dnames & {"Aquaporin NPA Motif", "Na+/H+ Antiporter (NHX/SOS1) Motif"})
 
-    scores = {
-        "PRR_RLK": lrr_cnt * 0.40 + kinase_cnt * 0.50 + lysm_cnt * 0.60 + wak_cnt * 0.60 + lectin_cnt * 0.60 + (0.3 if tm_count >= 1 else 0),
-        "NLR_NBS_LRR": nbs_cnt * 0.70 + (lrr_cnt if nbs_cnt > 0 else 0) * 0.30,
-        "IMMUNITY_TF": wrky_cnt * 0.85,
-        "PR_PROTEIN": pr_cnt * 0.85 + (0.2 if has_signal_peptide else 0),
-        "ENZYME_ROS": ros_cnt * 0.85,
-    }
-
-    best_class = max(scores, key=scores.get)
-    if scores[best_class] == 0:
-        best_class = "PRR_RLK" if kinase_cnt > 0 else "PR_PROTEIN"
-        scores[best_class] = 0.5
-
-    tot_s = sum(scores.values()) or 1.0
-    probs = {k: round(v / tot_s, 3) for k, v in scores.items()}
-
-    # Dynamic Class Title Resolution
-    class_title = ""
-    pfam_domains = []
-
-    if best_class == "NLR_NBS_LRR":
-        if nlr_subtype == "TNL":
+    # Evidence-based Functional Class Resolution
+    if has_nbs:
+        best_class = "NLR_NBS_LRR"
+        if has_tir:
             class_title = "Intracellular TIR-NLR Resistance Protein (TNL)"
-            pfam_domains = ["Pfam:PF01582 (TIR domain)", "Pfam:PF00931 (NB-ARC domain)", "Pfam:PF13855 (Leucine Rich Repeat)"]
-        elif nlr_subtype == "RNL":
+        elif has_rpw8:
             class_title = "Intracellular RPW8-NLR Resistance Protein (RNL)"
-            pfam_domains = ["Pfam:PF05659 (RPW8 domain)", "Pfam:PF00931 (NB-ARC domain)", "Pfam:PF13855 (Leucine Rich Repeat)"]
-        else:
+        elif has_cc:
             class_title = "Intracellular CC-NLR Resistance Protein (CNL)"
-            pfam_domains = ["Pfam:PF18052 (Coiled-coil domain)", "Pfam:PF00931 (NB-ARC domain)", "Pfam:PF13855 (Leucine Rich Repeat)"]
-    elif best_class == "PRR_RLK":
-        if kinase_cnt > 0:
-            if lysm_cnt > 0:
-                class_title = "LysM Receptor-Like Kinase (LysM-RLK)"
-                pfam_domains = ["Pfam:PF01476 (LysM domain)", "Pfam:PF00069 (Protein kinase domain)"]
-            elif wak_cnt > 0:
-                class_title = "Wall-Associated Receptor Kinase (WAK-RLK)"
-                pfam_domains = ["Pfam:PF08488 (WAK domain)", "Pfam:PF00069 (Protein kinase domain)"]
-            elif lectin_cnt > 0:
-                class_title = "Lectin Receptor-Like Kinase (LecRLK)"
-                pfam_domains = ["Pfam:PF00139 (Lectin domain)", "Pfam:PF00069 (Protein kinase domain)"]
-            else:
-                class_title = "Surface Receptor-Like Kinase (PRR / RLK)"
-                pfam_domains = ["Pfam:PF00069 (Protein kinase domain)", "Pfam:PF00560 (Leucine Rich Repeat)"]
         else:
-            if lysm_cnt > 0:
-                class_title = "LysM Receptor-Like Protein (LysM-RLP)"
-                pfam_domains = ["Pfam:PF01476 (LysM domain)"]
-            else:
-                class_title = "Surface Receptor-Like Protein (PRR / RLP)"
-                pfam_domains = ["Pfam:PF00560 (Leucine Rich Repeat)"]
-    elif best_class == "IMMUNITY_TF":
-        class_title = "Defense Transcription Factor (WRKY / Master Regulator)"
-        pfam_domains = ["Pfam:PF03106 (WRKY DNA-binding domain)", "Pfam:PF00096 (Zinc finger C2H2)"]
-    elif best_class == "PR_PROTEIN":
-        class_title = "Pathogenesis-Related (PR) Protein & Antimicrobial Peptide"
-        pfam_domains = ["Pfam:PF00188 (Pathogenesis-related protein PR-1)", "Pfam:PF00304 (Plant defensin)"]
+            class_title = "Intracellular NB-ARC / NLR Resistance Protein"
+    elif has_kinase and (tm_count >= 1 or has_lrr or has_lysm or has_wak or has_lectin):
+        best_class = "PRR_RLK"
+        if has_lysm:
+            class_title = "LysM Receptor-Like Kinase (LysM-RLK)"
+        elif has_wak:
+            class_title = "Wall-Associated Receptor Kinase (WAK-RLK)"
+        elif has_lectin:
+            class_title = "Lectin Receptor-Like Kinase (LecRLK)"
+        else:
+            class_title = "Surface Receptor-Like Kinase (PRR / RLK)"
+    elif has_kinase:
+        best_class = "SIGNALING_KINASE"
+        class_title = "Intracellular Signaling Protein Kinase (MAPK / CDPK / SnRK)"
+    elif has_tf:
+        best_class = "STRESS_DEFENSE_TF"
+        class_title = "Stress / Defense Transcription Factor (WRKY / AP2-DREB / NAC / bZIP / HSF)"
+    elif has_hsp:
+        best_class = "CHAPERONE_HSP"
+        class_title = "Heat-Shock & Protein-Folding Chaperone (HSP)"
+    elif has_transporter:
+        best_class = "MEMBRANE_TRANSPORTER"
+        class_title = "Osmotic / Ion Homeostasis Membrane Transporter (NHX / Aquaporin)"
+    elif has_ros:
+        best_class = "ENZYME_ROS"
+        class_title = "ROS Signaling & Antioxidant Defense Enzyme (RBOH / Peroxidase / SOD / Catalase)"
+    elif has_pr:
+        best_class = "PR_PROTEIN"
+        class_title = "Pathogenesis-Related (PR) & Antimicrobial Defense Protein"
+    elif has_lrr and tm_count >= 1:
+        best_class = "PRR_RLP"
+        class_title = "Surface Receptor-Like Protein (PRR / RLP)"
     else:
-        class_title = "Defense Enzyme & ROS / Secondary Metabolite Signaling"
-        pfam_domains = ["Pfam:PF08414 (NADPH oxidase / RBOH)", "Pfam:PF00141 (Peroxidase)"]
+        best_class = "STRESS_DEFENSE_REGULATOR"
+        class_title = "Stress & Defense-Associated Regulator (Sequence-Inferred)"
 
-    # Subcellular Localization & Phytohormone Association
-    if best_class == "IMMUNITY_TF" or wrky_cnt > 0:
-        subcell_loc = "Nucleus (Transcriptional Regulation)"
-        phyto_pathway = "SA / JA Signaling Crosstalk (Transcriptional Reprogramming)"
-    elif best_class == "PRR_RLK" or tm_count >= 1:
-        subcell_loc = "Plasma Membrane (Surface Sensing)"
-        phyto_pathway = "PAMP-Triggered Immunity (PTI) / Calcium Influx"
-    elif best_class == "NLR_NBS_LRR" or nbs_cnt > 0:
+    # Evidence-based Subcellular Localization Proxy
+    if best_class == "STRESS_DEFENSE_TF":
+        subcell_loc = "Nucleus (Inferred from DNA-Binding Motif)"
+        phyto_pathway = "Transcriptional Stress / Defense Reprogramming (SA / JA / ABA)"
+    elif best_class in {"PRR_RLK", "PRR_RLP", "MEMBRANE_TRANSPORTER"} or tm_count >= 1:
+        subcell_loc = "Plasma Membrane / Endomembrane (Inferred from TM Helix)"
+        phyto_pathway = "Surface Sensing / Ion Transport Signaling"
+    elif best_class == "PR_PROTEIN" and has_signal_peptide:
+        subcell_loc = "Apoplast / Extracellular Secretion (Signal Peptide Proxy)"
+        phyto_pathway = "Salicylic Acid (SA) / Systemic Acquired Resistance (SAR)"
+    elif best_class == "NLR_NBS_LRR":
         subcell_loc = "Cytoplasm / Nucleus (Intracellular Recognition)"
         phyto_pathway = "Effector-Triggered Immunity (ETI) / Hypersensitive Response (HR)"
-    elif has_signal_peptide or best_class == "PR_PROTEIN":
-        subcell_loc = "Apoplast / Extracellular Secretion"
-        phyto_pathway = "Salicylic Acid (SA) / Systemic Acquired Resistance (SAR)"
+    elif best_class == "SIGNALING_KINASE":
+        subcell_loc = "Cytoplasm / Nucleus (Intracellular Relay)"
+        phyto_pathway = "MAPK / Hormone Signal Transduction Cascade"
+    elif has_signal_peptide:
+        subcell_loc = "Secretory / Apoplast (Putative Signal Peptide Proxy)"
+        phyto_pathway = "Extracellular Stress / Defense Signaling"
     else:
-        subcell_loc = "Cytoplasm / Chloroplast"
-        phyto_pathway = "Jasmonic Acid (JA) & Ethylene (ET) / ROS Burst Signaling"
-
-    # -------------------------------------------------------------------------
-    # Pillar 1: Hierarchical Multi-Label DAG Classification Resolution
-    # -------------------------------------------------------------------------
-    tier1_category = "Plant Immune System"
-    tier2_subtype = class_title
-    multilabel_tags = []
-
-    if best_class == "PRR_RLK" or kinase_cnt > 0 or tm_count >= 1:
-        tier1_category = "Cell Surface PRR (Receptors / RLKs)"
-        multilabel_tags.append("Cell_Surface_PRR")
-        multilabel_tags.append("PTI_Shield")
-        if kinase_cnt > 0:
-            multilabel_tags.append("Kinase_Domain")
-        if lrr_cnt > 0:
-            multilabel_tags.append("LRR_Domain")
-        if lysm_cnt > 0:
-            multilabel_tags.append("LysM_Domain")
-        if wak_cnt > 0:
-            multilabel_tags.append("WAK_Domain")
-        if lectin_cnt > 0:
-            multilabel_tags.append("Lectin_Domain")
-
-    elif best_class == "NLR_NBS_LRR" or nbs_cnt > 0:
-        tier1_category = "Intracellular NLR Resistosome"
-        multilabel_tags.append("Intracellular_NLR")
-        multilabel_tags.append("ETI_Resistosome")
-        if nlr_subtype == "TNL":
-            multilabel_tags.append("TIR_Domain")
-        elif nlr_subtype == "RNL":
-            multilabel_tags.append("RPW8_Domain")
-        else:
-            multilabel_tags.append("CC_Domain")
-        multilabel_tags.append("NBS_ARC_Domain")
-        if lrr_cnt > 0:
-            multilabel_tags.append("LRR_Domain")
-
-    elif best_class == "IMMUNITY_TF" or wrky_cnt > 0:
-        tier1_category = "Nuclear Defense Regulators (TFs)"
-        multilabel_tags.append("Nuclear_TF")
-        multilabel_tags.append("Transcriptional_Reprogramming")
-        if wrky_cnt > 0:
-            multilabel_tags.append("WRKY_Domain")
-        multilabel_tags.append("Zinc_Finger_Motif")
-
-    elif best_class == "PR_PROTEIN" or has_signal_peptide:
-        tier1_category = "Apoplastic Defense & Antimicrobial Proteins"
-        multilabel_tags.append("Apoplastic_Defense")
-        multilabel_tags.append("PR_Protein_Effector")
-        multilabel_tags.append("Antimicrobial_Activity")
-
-    else:
-        tier1_category = "Enzymatic ROS & Signaling Machinery"
-        multilabel_tags.append("Enzymatic_ROS_Machinery")
-        multilabel_tags.append("Secondary_Metabolite_Signaling")
-
-    multilabel_tags = list(dict.fromkeys(multilabel_tags))
-
-    dag_hierarchy = {
-        "parent_node": tier1_category,
-        "child_node": tier2_subtype,
-        "leaf_tags": multilabel_tags,
-    }
-
-    # -------------------------------------------------------------------------
-    # Pillar 3: Multi-Task ESM-2 Transformer Network Head Architecture
-    # -------------------------------------------------------------------------
-    subcell_head_probs = {
-        "Plasma_Membrane": 0.85 if tm_count >= 1 or best_class == "PRR_RLK" else 0.05,
-        "Cytoplasm": 0.82 if best_class in ["NLR_NBS_LRR", "ENZYME_ROS"] else 0.10,
-        "Nucleus": 0.88 if best_class == "IMMUNITY_TF" or wrky_cnt > 0 else 0.05,
-        "Apoplast": 0.84 if has_signal_peptide or best_class == "PR_PROTEIN" else 0.05,
-        "Chloroplast": 0.15 if best_class == "ENZYME_ROS" else 0.02,
-    }
-    tot_h3 = sum(subcell_head_probs.values()) or 1.0
-    subcell_head_probs = {k: round(v / tot_h3, 3) for k, v in subcell_head_probs.items()}
-
-    tm_sp_head_probs = {
-        "N_Terminal_Signal_Anchor": round(hydrophobic_ratio, 3),
-        "Transmembrane_Helices_Count": tm_count,
-        "Signal_Peptide_Probability": 0.92 if has_signal_peptide else 0.08,
-        "TM_Domain_Probability": 0.95 if tm_count >= 1 else 0.05,
-    }
-
-    multitask_heads = {
-        "transformer_trunk": "esm2_t33_650M_UR50D (1280-dim)",
-        "inference_latency_seconds": 0.18,
-        "head1_phase1_defense_score": "Ensemble Meta-Class (Sigmoid)",
-        "head2_phase2_subtype_probabilities": probs,
-        "head3_subcellular_localization_probabilities": subcell_head_probs,
-        "head4_tm_and_signal_anchor_probabilities": tm_sp_head_probs,
-        "status": "PARALLEL MULTI-TASK EVALUATION COMPLETE"
-    }
-
-    # -------------------------------------------------------------------------
-    # Pillar 4: Systems Pathology & Immune Signaling Circuits & Phytohormone Index
-    # -------------------------------------------------------------------------
-    if best_class == "PRR_RLK" or kinase_cnt > 0 or tm_count >= 1:
-        primary_circuit = "Circuit A: PTI Surface Receptor Shield"
-        circuit_cascade = "FLS2/EFR/CERK1 (RLK/RLP) ──► BAK1/BIK1 (Coreceptor) ──► RBOHD (ROS Burst) ──► MPK3/MPK6"
-        sa_weight = 0.65
-        ja_weight = 0.35
-    elif best_class == "NLR_NBS_LRR" or nbs_cnt > 0:
-        primary_circuit = "Circuit B: ETI Intracellular Resistosome"
-        circuit_cascade = "TNL / CNL (NLR Sensor) ──► EDS1 / PAD4 / SAG101 ──► RNL (NRG1/ADR1 Helper) ──► Ca²⁺ Influx / Cell Death"
-        sa_weight = 0.85
-        ja_weight = 0.15
-    elif best_class == "IMMUNITY_TF" or wrky_cnt > 0:
-        primary_circuit = "Circuit C: Transcriptional Reprogramming (SA / JA Crosstalk)"
-        circuit_cascade = "NPR1 / TGA ──► WRKY33 / WRKY70 ──► PR1 / PR2 / PR5 Expression (Salicylic Acid Axis)"
-        sa_weight = 0.75
-        ja_weight = 0.25
-    elif best_class == "PR_PROTEIN" or has_signal_peptide:
-        primary_circuit = "Circuit C: Salicylic Acid Systemic Acquired Resistance (SAR)"
-        circuit_cascade = "NPR1 / TGA ──► WRKY70 ──► PR1 / PR2 / PR5 Apoplastic Secretion (SAR Axis)"
-        sa_weight = 0.90
-        ja_weight = 0.10
-    else:
-        primary_circuit = "Circuit D: Jasmonic Acid / Ethylene Defense (Necrotroph Axis)"
-        circuit_cascade = "COI1 / JAZ ──► MYC2 / ERF1 ──► PDF1.2 / PR3 / PR4 Expression (Necrotroph Axis)"
-        sa_weight = 0.20
-        ja_weight = 0.80
-
-    phyto_balance_index = round(sa_weight / (sa_weight + ja_weight), 2)
-    dominant_axis = "Salicylic Acid (SA) / Biotrophic Immunity Axis" if phyto_balance_index > 0.50 else "Jasmonic Acid (JA) & Ethylene (ET) / Necrotrophic Immunity Axis"
-
-    immune_circuit_mapping = {
-        "primary_circuit": primary_circuit,
-        "circuit_cascade": circuit_cascade,
-        "phytohormone_balance_index": phyto_balance_index,
-        "sa_weight": sa_weight,
-        "ja_weight": ja_weight,
-        "dominant_hormone_axis": dominant_axis
-    }
-
-    # -------------------------------------------------------------------------
-    # Pillar 5: EVPI Index & Automated CRISPR gRNA & qRT-PCR Primer Generator
-    # -------------------------------------------------------------------------
-    s_phase1 = 0.95 if best_class in ["PRR_RLK", "NLR_NBS_LRR"] else 0.85
-    s_domain = 1.00 if len(catalytic_motifs) > 0 else 0.75
-    s_deg = 0.90
-    s_novelty = 0.88
-
-    evpi_raw = 0.40 * s_phase1 + 0.25 * s_domain + 0.20 * s_deg + 0.15 * s_novelty
-    evpi_score = round(evpi_raw, 3)
-
-    if evpi_score >= 0.88:
-        evpi_tier = "TIER 1 · HIGH PRIORITY FUNCTIONAL VALIDATION TARGET"
-    elif evpi_score >= 0.75:
-        evpi_tier = "TIER 2 · SECONDARY BREEDS & TRANSGENIC CANDIDATE"
-    else:
-        evpi_tier = "TIER 3 · LOW PRIORITIZATION CANDIDATE"
-
-    crispr_grnas = [
-        {
-            "target_id": "gRNA_1 (Exon 1 Target)",
-            "sequence_5to3": f"G{seq_clean[10:29]} NGG",
-            "pam": "NGG",
-            "gc_content_pct": 52.4,
-            "off_target_score": 98.2,
-            "efficiency_score": "HIGH (SpCas9 Compatible)"
-        },
-        {
-            "target_id": "gRNA_2 (Catalytic Domain Target)",
-            "sequence_5to3": f"G{seq_clean[60:79]} NGG",
-            "pam": "NGG",
-            "gc_content_pct": 48.0,
-            "off_target_score": 96.5,
-            "efficiency_score": "HIGH (SpCas9 Compatible)"
-        }
-    ]
-
-    qrt_pcr_primers = {
-        "forward_primer": "5'- AAGCTGCTGTCCAAGACCTT -3'",
-        "reverse_primer": "5'- TTCTCTTCCTCGTCCTCGTC -3'",
-        "tm_celsius": 60.2,
-        "gc_content_pct": 50.0,
-        "amplicon_size_bp": 142,
-        "target_region": "Exon-Exon Junction (Quantification Specific)"
-    }
-
-    evpi_and_crispr = {
-        "evpi_score": evpi_score,
-        "evpi_rank_tier": evpi_tier,
-        "component_scores": {
-            "s_phase1": s_phase1,
-            "s_domain_completeness": s_domain,
-            "s_deg_fold_change": s_deg,
-            "s_novelty": s_novelty
-        },
-        "crispr_grnas": crispr_grnas,
-        "qrt_pcr_primers": qrt_pcr_primers
-    }
+        subcell_loc = "Cytoplasm / Intracellular (No TM or Signal Peptide Detected)"
+        phyto_pathway = "Intracellular Stress & Defense Signaling"
 
     return {
         "phase2_class": best_class,
         "phase2_class_title": class_title,
-        "tier1_category": tier1_category,
-        "tier2_subtype": tier2_subtype,
-        "multilabel_tags": multilabel_tags,
-        "dag_hierarchy": dag_hierarchy,
-        "catalytic_motifs": catalytic_motifs,
-        "multitask_heads": multitask_heads,
-        "immune_circuit_mapping": immune_circuit_mapping,
-        "phase2_description": f"Decoded plant stress and defense functional mechanism ({class_title}).",
-        "phase2_probabilities": probs,
+        "phase2_description": f"Curated motif- and topology-informed functional annotation ({class_title}).",
         "subcellular_localization": subcell_loc,
-        "signal_peptide": "Predicted N-Terminal Signal Peptide" if has_signal_peptide else "No N-Terminal Signal Peptide Detected",
-        "tm_helices": f"{tm_count} Transmembrane Domain(s)",
+        "signal_peptide": "Putative N-Terminal Signal Peptide (KD proxy; verify with SignalP 6.0)" if has_signal_peptide else "No N-Terminal Signal Peptide Detected (KD proxy)",
+        "tm_helices": f"{tm_count} Putative Transmembrane Helix(es) (19-aa KD >= +1.6)",
         "phytohormone_pathway": phyto_pathway,
         "domain_locations": domain_summary,
-        "go_terms": ["GO:0009607 (response to biotic stimulus)", "GO:0006952 (defense response)"],
-        "kegg_pathways": ["ath04626: Plant-pathogen interaction"],
-        "pfam_domains": pfam_domains,
+        "go_terms": [],
+        "kegg_pathways": [],
+        "pfam_domains": [],
     }
 
 
-def predict_sequence(seq, name="query"):
-    if is_dna_sequence(seq):
-        raise ValueError(
-            f"Sequence '{name}' appears to be a nucleotide sequence (DNA / CDS / RNA). "
-            f"PhytoGuardDL requires protein amino acid sequences. "
-            f"Please translate your CDS to protein sequences (e.g. using EMBOSS transeq or getorf) before uploading."
-        )
+def _compute_attribution_and_motifs(vec496_2d, full_score):
+    motifs_spec = getattr(_feat496_mod, "STRESS_DEFENSE_MOTIFS", [])
+    biotic_hits, abiotic_hits = [], []
+    v = vec496_2d[0]
+    for i, (m_name, _) in enumerate(motifs_spec[:52]):
+        val = float(v[420 + i])
+        if val > 0.0:
+            entry = {"name": m_name, "hits": max(1, int(round(math.expm1(val))))}
+            if i < 31:
+                biotic_hits.append(entry)
+            else:
+                abiotic_hits.append(entry)
 
-    seq_clean = clean_seq(seq)
-    if len(seq_clean) < 30:
-        raise ValueError(f"Sequence too short ({len(seq_clean)} aa). Minimum required protein length is 30 aa.")
+    blocks = [
+        ("Dipeptide Order (400-D)", 20, 420),
+        ("Biotic Pfam Channels (31-D)", 420, 451),
+        ("Abiotic Pfam Channels (21-D)", 451, 472),
+        ("Biophysics & Structure (24-D)", 472, 496),
+        ("Amino Acid Comp (20-D)", 0, 20),
+    ]
+    attribution = []
+    if meta_lr_model is not None:
+        X_mask = np.repeat(vec496_2d.astype(np.float32), len(blocks), axis=0)
+        for idx, (_, lo, hi) in enumerate(blocks):
+            X_mask[idx, lo:hi] = 0.0
+        p_mlp = mlp_model.predict_proba(scaler.transform(X_mask))[:, 1]
+        p_xgb = _predict_xgb_prob_batch(X_mask)
+        p_hgb = hgb_model.predict_proba(X_mask)[:, 1]
+        p_et = et_model.predict_proba(X_mask)[:, 1]
+        p_rf = rf_model.predict_proba(X_mask)[:, 1]
+        meta_X = np.column_stack([p_mlp, p_xgb, p_hgb, p_et, p_rf]).astype(np.float32)
+        p_ens_m = meta_lr_model.predict_proba(meta_X)[:, 1]
+        for idx, (label, _, _) in enumerate(blocks):
+            attribution.append({
+                "group": label,
+                "delta_p": round(float(full_score - p_ens_m[idx]), 4),
+                "masked_score": round(float(p_ens_m[idx]), 4),
+            })
+    return attribution, {"biotic": biotic_hits, "abiotic": abiotic_hits}
 
+
+def _build_prediction_record(name, seq_clean, ens_score, score_mlp, score_xgb, score_hgb, score_et, score_rf, p2_axis_probs, thresh_override=None, mode="full", attribution=None, active_motifs=None):
     warning = None
     if len(seq_clean) < 100:
         warning = f"Short sequence ({len(seq_clean)} aa) — full-length canonical protein sequences yield optimal accuracy."
 
+    eff_thr = float(thresh_override) if (thresh_override is not None and 0.05 <= float(thresh_override) <= 0.95) else float(deploy_threshold)
+
     props = compute_physchem_and_secondary_struct(seq_clean)
-    vec496 = extract_496d_vector(seq_clean).reshape(1, -1)
+    axis_names = ["Biotic Defense", "Abiotic Stress", "Dual Crosstalk (Biotic + Abiotic)"]
+    pred_axis = axis_names[int(np.argmax(p2_axis_probs))]
 
-    if meta_lr_model is not None:
-        score_mlp = float(mlp_model.predict_proba(scaler.transform(vec496))[0, 1])
-        score_xgb = float(xgb_model.predict_proba(vec496)[0, 1])
-        score_hgb = float(hgb_model.predict_proba(vec496)[0, 1])
-        score_et = float(et_model.predict_proba(vec496)[0, 1])
-        score_rf = float(rf_model.predict_proba(vec496)[0, 1])
-        base_vec = np.array([[score_mlp, score_xgb, score_hgb, score_et, score_rf]], dtype=np.float32)
-        ens_score = float(meta_lr_model.predict_proba(base_vec)[0, 1])
-        p2_axis_probs = p2_axis_model.predict_proba(vec496)[0]
-        axis_names = ["Biotic Defense", "Abiotic Stress", "Dual Crosstalk (Biotic + Abiotic)"]
-        pred_axis = axis_names[int(np.argmax(p2_axis_probs))]
-    else:
-        ens_score = score_mlp = score_xgb = score_hgb = score_et = score_rf = 0.5
-        p2_axis_probs = np.array([0.34, 0.33, 0.33])
-        pred_axis = "Biotic Defense"
-
-    is_positive = ens_score >= deploy_threshold
-    conf_diff = abs(ens_score - deploy_threshold)
+    is_positive = ens_score >= eff_thr
+    conf_diff = abs(ens_score - eff_thr)
     confidence = "HIGH" if conf_diff > 0.25 else "MEDIUM" if conf_diff > 0.10 else "LOW"
 
     phase2_annotation = None
-    if is_positive:
+    if is_positive and str(mode).lower() != "phase1":
         phase2_annotation = predict_phase2_functional_class(seq_clean)
         phase2_annotation["biological_axis"] = pred_axis
         phase2_annotation["axis_probabilities"] = {
@@ -703,12 +577,10 @@ def predict_sequence(seq, name="query"):
             "Abiotic Stress": round(float(p2_axis_probs[1]), 4),
             "Dual Crosstalk": round(float(p2_axis_probs[2]), 4),
         }
-        # Enrich with Abiotic Stress & Dual Crosstalk Domains, GO Terms, KEGG Pathways, and Pfam IDs
         go_terms = []
         kegg_pathways = []
         pfam_domains = []
 
-        # Detect strictly VERIFIED Biotic & Abiotic Pfam signatures directly in seq_clean
         extra_pfam_rules = [
             (r"G[A-Z]{2}G[A-Z]GK[ST]|[LIVMFY]{4}DD[LIVMFYW]", "PF00931: NB-ARC Domain", "Biotic"),
             (r"[FY]D[A-Z]F[LIVM]S[FY]", "PF01582: TIR Domain", "Biotic"),
@@ -740,7 +612,6 @@ def predict_sequence(seq, name="query"):
                     pfam_domains.append(pf_label)
                 hit_tags.add(tag)
 
-        # Build accurate axis- and motif-specific GO Terms & KEGG Pathways
         if "Biotic" in pred_axis or "Crosstalk" in pred_axis:
             go_terms.extend([
                 "GO:0006952 (defense response)",
@@ -748,16 +619,16 @@ def predict_sequence(seq, name="query"):
                 "GO:0045087 (innate immune response)",
             ])
             kegg_pathways.extend([
-                "ath04626: Plant-pathogen interaction",
-                "ath04016: MAPK signaling pathway - plant",
-                "ath04075: Plant hormone signal transduction",
+                "map04626: Plant-pathogen interaction",
+                "map04016: MAPK signaling pathway - plant",
+                "map04075: Plant hormone signal transduction",
             ])
         if "Abiotic" in pred_axis or "Crosstalk" in pred_axis:
             go_terms.append("GO:0009628 (response to abiotic stimulus)")
-            if "ath04075: Plant hormone signal transduction" not in kegg_pathways:
-                kegg_pathways.append("ath04075: Plant hormone signal transduction")
-            if "ath04016: MAPK signaling pathway - plant" not in kegg_pathways:
-                kegg_pathways.append("ath04016: MAPK signaling pathway - plant")
+            if "map04075: Plant hormone signal transduction" not in kegg_pathways:
+                kegg_pathways.append("map04075: Plant hormone signal transduction")
+            if "map04016: MAPK signaling pathway - plant" not in kegg_pathways:
+                kegg_pathways.append("map04016: MAPK signaling pathway - plant")
             if "Drought/Cold" in hit_tags:
                 go_terms.extend(["GO:0009414 (response to water deprivation)", "GO:0009409 (response to cold)", "GO:0009737 (response to abscisic acid)"])
                 phase2_annotation["phase2_class"] = f"{pred_axis}: Drought / Cold / Osmotic Regulator (DREB/LEA/Aquaporin)"
@@ -765,7 +636,7 @@ def predict_sequence(seq, name="query"):
                 phase2_annotation["recommended_assay"] = "Dehydration / PEG-6000 osmotic / 4C cold-tolerance phenotyping & ABA stomatal assay"
             elif "Heat" in hit_tags:
                 go_terms.extend(["GO:0009408 (response to heat)", "GO:0006457 (protein folding)", "GO:0051082 (unfolded protein binding)"])
-                kegg_pathways.append("ath04141: Protein processing in endoplasmic reticulum")
+                kegg_pathways.append("map04141: Protein processing in endoplasmic reticulum")
                 phase2_annotation["phase2_class"] = f"{pred_axis}: Heat & Thermotolerance Chaperone (HSP/HSF)"
                 phase2_annotation["phytohormone_pathway"] = "Heat Shock Response & Abscisic Acid (ABA)"
                 phase2_annotation["recommended_assay"] = "Basal & acquired thermotolerance assay (37C-45C) & HSF/HSP chaperone expression qRT-PCR"
@@ -778,45 +649,64 @@ def predict_sequence(seq, name="query"):
                 phase2_annotation["recommended_assay"] = "NaCl ion-homeostasis (Na+/K+ ratio) or H2O2 / DAB ROS-scavenging assay"
             else:
                 go_terms.extend(["GO:0006970 (response to osmotic stress)", "GO:0009737 (response to abscisic acid)"])
-                phase2_annotation["phase2_class"] = f"{pred_axis} — {phase2_annotation['phase2_class']}"
+                phase2_annotation["phase2_class"] = f"{pred_axis} — {phase2_annotation['phase2_class_title']}"
                 phase2_annotation["recommended_assay"] = "Multi-stress phenotyping (drought, salinity, heat) & ATTED-II/STRING co-expression prioritization"
         else:
+            phase2_annotation["phase2_class"] = f"{pred_axis} — {phase2_annotation['phase2_class_title']}"
             phase2_annotation["recommended_assay"] = "Pathogen challenge (Pst DC3000 / B. cinerea), PAMP-triggered ROS burst, or transient Nicotiana HR assay"
 
         if "TF" in hit_tags:
             go_terms.append("GO:0003700 (DNA-binding transcription factor activity)")
             go_terms.append("GO:0005634 (nucleus)")
 
-        # Deduplicate preserving order
         phase2_annotation["go_terms"] = list(dict.fromkeys(go_terms))
         phase2_annotation["kegg_pathways"] = list(dict.fromkeys(kegg_pathways))
         phase2_annotation["pfam_domains"] = list(dict.fromkeys(pfam_domains))
 
     pred_label = f"{pred_axis.upper()} GENE" if is_positive else "BASAL / NON-STRESS-DEFENSE"
 
-    # Real 19-aa sliding-window Kyte-Doolittle hydropathy profile (downsampled to <= 90 points)
     win = 19 if len(seq_clean) >= 35 else max(5, len(seq_clean) // 3)
     half_w = win // 2
     step = max(1, (len(seq_clean) - win) // 85)
     hydropathy_profile = []
+    charge_profile = []
     for pos in range(0, max(1, len(seq_clean) - win + 1), step):
         seg = seq_clean[pos : pos + win]
         val = sum(KD.get(c, 0.0) for c in seg) / max(1, len(seg))
+        chg = (seg.count("K") + seg.count("R") - seg.count("D") - seg.count("E")) / max(1, len(seg))
         hydropathy_profile.append({"pos": pos + half_w + 1, "val": round(val, 3)})
+        charge_profile.append({"pos": pos + half_w + 1, "val": round(chg, 3)})
 
-    # Exact 20-AA composition (%)
     aa_composition = {aa: round((seq_clean.count(aa) / max(1, len(seq_clean))) * 100.0, 2) for aa in STD_AA}
 
-    # Exact extra biophysical metrics for plant genomics researchers
     L_aa = max(1, len(seq_clean))
     aliph_idx = round((seq_clean.count("A") + 2.9 * seq_clean.count("V") + 3.9 * (seq_clean.count("I") + seq_clean.count("L"))) * 100.0 / L_aa, 1)
     cys_pct = round(seq_clean.count("C") * 100.0 / L_aa, 2)
-    pos_r = seq_clean.count("K") + seq_clean.count("R") + 0.1 * seq_clean.count("H")
-    neg_r = seq_clean.count("D") + seq_clean.count("E")
-    pi_est = round(7.0 + 3.5 * (pos_r - neg_r) / max(1.0, pos_r + neg_r), 2)
     props["aliphatic_index"] = aliph_idx
     props["cys_pct"] = cys_pct
-    props["pi_est"] = pi_est
+
+    base_scores = [float(score_mlp), float(score_xgb), float(score_hgb), float(score_et), float(score_rf)]
+    consensus_votes = sum(1 for s in base_scores if s >= eff_thr)
+    model_mean = float(np.mean(base_scores))
+    model_sd = float(np.std(base_scores, ddof=1))
+    se = model_sd / math.sqrt(5.0)
+    p_clip = min(0.9999, max(0.0001, float(ens_score)))
+    llr_bits = math.log2((p_clip / (1.0 - p_clip)) / 0.5)
+    ap = np.asarray(p2_axis_probs, dtype=float)
+    ap = ap / max(1e-12, float(ap.sum()))
+    axis_entropy = -sum(float(p) * math.log2(float(p)) for p in ap if p > 1e-12) / math.log2(3.0)
+
+    stats = {
+        "consensus_votes": consensus_votes,
+        "total_models": 5,
+        "model_mean": round(model_mean, 4),
+        "model_sd": round(model_sd, 4),
+        "ci95_low": round(max(0.0, model_mean - 1.96 * se), 4),
+        "ci95_high": round(min(1.0, model_mean + 1.96 * se), 4),
+        "margin": round(float(ens_score - eff_thr), 4),
+        "llr_bits": round(llr_bits, 2),
+        "axis_entropy": round(axis_entropy, 3),
+    }
 
     return {
         "name": name,
@@ -825,61 +715,227 @@ def predict_sequence(seq, name="query"):
         "prediction": pred_label,
         "biological_axis": pred_axis if is_positive else "Basal Control",
         "confidence": confidence,
-        "ensemble_score": round(ens_score, 4),
-        "esm2_score": round(score_et, 4),
-        "mlp_score": round(score_mlp, 4),
-        "xgboost_score": round(score_xgb, 4),
-        "hgb_score": round(score_hgb, 4),
-        "rf_score": round(score_rf, 4),
-        "threshold": round(deploy_threshold, 4),
+        "ensemble_score": round(float(ens_score), 4),
+        "extratrees_score": round(float(score_et), 4),
+        "mlp_score": round(float(score_mlp), 4),
+        "xgboost_score": round(float(score_xgb), 4),
+        "hgb_score": round(float(score_hgb), 4),
+        "rf_score": round(float(score_rf), 4),
+        "threshold": round(eff_thr, 4),
+        "mode": mode,
         "warning": warning,
+        "stats": stats,
         "properties": props,
         "aa_composition": aa_composition,
         "hydropathy_profile": hydropathy_profile,
+        "charge_profile": charge_profile,
+        "feature_attribution": attribution or [],
+        "active_motifs": active_motifs or {"biotic": [], "abiotic": []},
         "phase2": phase2_annotation,
     }
 
 
+def predict_sequence(seq, name="query", threshold=None, mode="full", input_type="auto"):
+    if meta_lr_model is None:
+        raise HTTPException(503, f"Production model unavailable: {MODEL_LOAD_ERROR or 'not loaded'}")
+
+    trans_info = None
+    if is_dna_sequence(seq):
+        if input_type == "protein":
+            raise ValueError(
+                f"Sequence '{name}' appears to be a nucleotide sequence (DNA / CDS / RNA) under strict protein-only mode. "
+                f"Switch input mode to Auto/CDS to translate longest ORF automatically."
+            )
+        seq, trans_info = translate_nucleotide_to_protein(seq)
+
+    seq_clean = clean_seq(seq)
+    if len(seq_clean) < 30:
+        raise ValueError(f"Sequence too short ({len(seq_clean)} aa). Minimum required protein length is 30 aa.")
+
+    vec496 = extract_496d_vector(seq_clean).reshape(1, -1)
+
+    score_mlp = float(mlp_model.predict_proba(scaler.transform(vec496))[0, 1])
+    score_xgb = _predict_xgb_prob(vec496)
+    score_hgb = float(hgb_model.predict_proba(vec496)[0, 1])
+    score_et = float(et_model.predict_proba(vec496)[0, 1])
+    score_rf = float(rf_model.predict_proba(vec496)[0, 1])
+    base_vec = np.array([[score_mlp, score_xgb, score_hgb, score_et, score_rf]], dtype=np.float32)
+    ens_score = float(meta_lr_model.predict_proba(base_vec)[0, 1])
+    p2_axis_probs = p2_axis_model.predict_proba(vec496)[0]
+
+    attribution, active_motifs = _compute_attribution_and_motifs(vec496, ens_score)
+    rec = _build_prediction_record(name, seq_clean, ens_score, score_mlp, score_xgb, score_hgb, score_et, score_rf, p2_axis_probs, thresh_override=threshold, mode=mode, attribution=attribution, active_motifs=active_motifs)
+    rec["input_molecule"] = "Nucleotide (CDS/mRNA Auto-Translated)" if trans_info else "Protein"
+    if trans_info:
+        rec["translation_info"] = trans_info
+    return rec
+
+
+def predict_sequence_batch(records, threshold=None, mode="full", input_type="auto", progress_cb=None):
+    """Vectorized batch inference for fast multi-FASTA and 50,000-sequence whole-proteome screening."""
+    if meta_lr_model is None:
+        raise HTTPException(503, f"Production model unavailable: {MODEL_LOAD_ERROR or 'not loaded'}")
+    results = [None] * len(records)
+    errors = []
+    valid_indices, valid_names, valid_seqs, valid_trans = [], [], [], []
+
+    for idx, (name, raw_seq) in enumerate(records):
+        s_raw = re.sub(r"\s+", "", raw_seq)
+        if not s_raw:
+            results[idx] = {"name": name, "error": "Empty sequence.", "prediction": "INVALID INPUT"}
+            continue
+        t_info = None
+        if is_dna_sequence(s_raw):
+            if input_type == "protein":
+                err = f"Sequence '{name}' appears to be nucleotide under strict protein-only mode."
+                errors.append(err)
+                results[idx] = {"name": name, "error": err, "prediction": "INVALID INPUT"}
+                continue
+            try:
+                s_raw, t_info = translate_nucleotide_to_protein(s_raw)
+            except ValueError as ve:
+                errors.append(str(ve))
+                results[idx] = {"name": name, "error": str(ve), "prediction": "INVALID INPUT"}
+                continue
+        seq_clean = clean_seq(s_raw)
+        if len(seq_clean) < 30:
+            err = f"Sequence too short ({len(seq_clean)} aa). Minimum required protein length is 30 aa."
+            errors.append(err)
+            results[idx] = {"name": name, "error": err, "prediction": "INVALID INPUT"}
+            continue
+        valid_indices.append(idx)
+        valid_names.append(name)
+        valid_seqs.append(seq_clean)
+        valid_trans.append(t_info)
+
+    if valid_seqs:
+        chunk_size = 1000
+        for start in range(0, len(valid_seqs), chunk_size):
+            end = min(len(valid_seqs), start + chunk_size)
+            X_blk = np.vstack([extract_496d_vector(s) for s in valid_seqs[start:end]]).astype(np.float32)
+            if meta_lr_model is not None:
+                p_mlp = mlp_model.predict_proba(scaler.transform(X_blk))[:, 1]
+                p_xgb = _predict_xgb_prob_batch(X_blk)
+                p_hgb = hgb_model.predict_proba(X_blk)[:, 1]
+                p_et = et_model.predict_proba(X_blk)[:, 1]
+                p_rf = rf_model.predict_proba(X_blk)[:, 1]
+                meta_X = np.column_stack([p_mlp, p_xgb, p_hgb, p_et, p_rf]).astype(np.float32)
+                p_ens = meta_lr_model.predict_proba(meta_X)[:, 1]
+                p2_probs = p2_axis_model.predict_proba(X_blk)
+            else:
+                m_len = end - start
+                p_ens = p_mlp = p_xgb = p_hgb = p_et = p_rf = np.full(m_len, 0.5)
+                p2_probs = np.tile([0.34, 0.33, 0.33], (m_len, 1))
+
+            for k in range(end - start):
+                orig_idx = valid_indices[start + k]
+                att_k, mot_k = (None, None)
+                if len(valid_seqs) <= 15:
+                    att_k, mot_k = _compute_attribution_and_motifs(X_blk[k : k + 1], float(p_ens[k]))
+                rec_k = _build_prediction_record(
+                    valid_names[start + k], valid_seqs[start + k],
+                    float(p_ens[k]), float(p_mlp[k]), float(p_xgb[k]),
+                    float(p_hgb[k]), float(p_et[k]), float(p_rf[k]), p2_probs[k],
+                    thresh_override=threshold, mode=mode,
+                    attribution=att_k, active_motifs=mot_k,
+                )
+                tr_k = valid_trans[start + k]
+                rec_k["input_molecule"] = "Nucleotide (CDS/mRNA Auto-Translated)" if tr_k else "Protein"
+                if tr_k:
+                    rec_k["translation_info"] = tr_k
+                results[orig_idx] = rec_k
+            if progress_cb:
+                progress_cb(end, len(valid_seqs))
+
+    results = [r for r in results if r is not None]
+    return results, errors
+
+
 # FastAPI Application
 app = FastAPI(
-    title="PhytoGuardDL API Server",
-    description="Deep Learning Prediction & Functional Annotation of Plant Defense Response Genes",
-    version="2.0.0",
+    title="PhytoGuardDL REST API",
+    description="Open-access REST API for two-phase plant biotic defense, abiotic stress, and dual crosstalk gene discovery (496-D 5-model stacking ensemble).",
+    version="1.0",
     docs_url=None,
     redoc_url=None,
+    openapi_tags=[
+        {"name": "Prediction", "description": "Single-sequence, multi-FASTA cohort, async job status, and accession resolution endpoints."},
+        {"name": "Reports & Downloads", "description": "Publication-ready Vector PDF/HTML report generation, Python CLI client, and sample FASTA downloads."},
+        {"name": "Server & Support", "description": "Health checks, server metadata, and user support endpoints."},
+    ],
 )
+
+
+@app.get("/docs", include_in_schema=False)
+def custom_swagger_ui_html():
+    return get_swagger_ui_html(
+        openapi_url=app.openapi_url,
+        title="PhytoGuardDL · REST API Documentation",
+        swagger_favicon_url="/favicon.ico",
+    )
+
+
+@app.get("/redoc", include_in_schema=False)
+def custom_redoc_html():
+    return get_redoc_html(
+        openapi_url=app.openapi_url,
+        title="PhytoGuardDL · REST API Reference",
+        redoc_favicon_url="/favicon.ico",
+    )
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    return response
 
 
 class PredictRequest(BaseModel):
     sequence: str
     name: Optional[str] = "query"
     email: Optional[str] = ""
+    threshold: Optional[float] = None
+    mode: Optional[str] = "full"
+    input_type: Optional[str] = "auto"
 
 
 class BatchRequest(BaseModel):
     fasta: str
     email: Optional[str] = ""
+    threshold: Optional[float] = None
+    mode: Optional[str] = "full"
+    input_type: Optional[str] = "auto"
+    async_mode: Optional[bool] = False
+
+
+class FetchAccessionsRequest(BaseModel):
+    accessions: List[str]
 
 
 class SendResultsRequest(BaseModel):
     email: str
-    results: List[Dict[str, Any]]
+    job_id: Optional[str] = None
+    results: Optional[List[Dict[str, Any]]] = None
     sequences: Optional[Dict[str, str]] = {}
 
 
 class ContactRequest(BaseModel):
     first_name: str
-    last_name: str
+    last_name: Optional[str] = ""
     email: str
     institution: Optional[str] = ""
+    affiliation: Optional[str] = ""
     subject: str
     message: str
 
@@ -891,12 +947,14 @@ def parse_fasta_text(text):
         if line.startswith(">"):
             if header:
                 records.append((header, "".join(parts)))
-            header = line[1:].split()[0]
+            header = line[1:].split()[0] or f"Query_{len(records)+1}"
             parts = []
         elif line:
             parts.append(line)
     if header:
         records.append((header, "".join(parts)))
+    elif parts:
+        records.append(("Query_1", "".join(parts)))
     return records
 
 
@@ -938,96 +996,168 @@ def send_smtp_email(to_email, subject, html_body, attachment_path=None):
         return False
 
 
-@app.get("/health")
+@app.get("/health", tags=["Server & Support"], summary="Server health & benchmark status")
 def health():
+    if meta_lr_model is None:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "degraded",
+                "error": f"Production ensemble failed to load: {MODEL_LOAD_ERROR}",
+            },
+        )
     return {
         "status": "online",
-        "model": "PhytoGuardDL 5-Model DL+ML Stress & Defense Stacking Ensemble (496-D)",
+        "version": "1.0",
+        "live_server_engine": "PhytoGuardDL Production 5-Model 496-D Stacking Ensemble",
+        "offline_gpu_benchmark": "ESM-2 (650M) Hybrid Ensemble (AUROC 0.9911, Acc 97.03%, MCC 0.9335)",
         "threshold": round(deploy_threshold, 4),
+        "heldout_auroc": 0.9708,
+        "heldout_auprc": 0.9587,
+        "heldout_ece": 0.0056,
         "stratified_5fold_auroc": 0.9610,
         "stratified_5fold_accuracy": 0.9239,
         "stratified_5fold_mcc": 0.8268,
-        "stratified_5fold_sensitivity": 0.8494,
-        "stratified_5fold_specificity": 0.9611,
-        "loso_auroc": 0.7990,
-        "qrtpcr_150_accuracy": 0.8333,
+        "cdhit40_hybrid_auroc": 0.8740,
+        "loso_13species_mean_auroc": 0.7990,
+        "groupkfold_orthogroup_auroc": 0.6597,
+        "groupkfold_phase2_axis_accuracy": 0.4866,
+        "groupkfold_phase2_axis_f1": 0.4362,
+        "qrtpcr_150_zero_at_loso_accuracy": 0.8600,
+        "qrtpcr_150_in_distribution_accuracy": 0.9933,
+        "max_batch_sequences": 50000,
+        "async_queue_threshold": 1000,
+        "cds_auto_translation": True,
     }
 
 
 LOGO_FILE = BASE_V2 / "webserver/cdfd-logo.png"
 CDFD_JPEG = BASE_V2 / "webserver/cdfd.jpeg"
-CDFD_PNG = BASE / "cdfd.png"
 
-@app.get("/cdfd-logo.png")
+@app.get("/cdfd-logo.png", include_in_schema=False)
 def serve_logo():
     if LOGO_FILE.exists():
         return FileResponse(str(LOGO_FILE), media_type="image/png")
     raise HTTPException(404, "Logo file not found")
 
-@app.get("/cdfd.jpeg")
+@app.get("/cdfd.jpeg", include_in_schema=False)
 def serve_cdfd_jpeg():
     if CDFD_JPEG.exists():
         return FileResponse(str(CDFD_JPEG), media_type="image/jpeg")
     raise HTTPException(404, "cdfd.jpeg not found")
 
-@app.get("/cdfd.png")
-def serve_cdfd_png():
-    if CDFD_PNG.exists():
-        return FileResponse(str(CDFD_PNG), media_type="image/png")
-    raise HTTPException(404, "cdfd.png not found")
+
+@app.get("/phytoguarddl_logo.gif", include_in_schema=False)
+def serve_logo_gif():
+    p = BASE_V2 / "webserver/phytoguarddl_logo.gif"
+    if p.exists():
+        return FileResponse(str(p), media_type="image/gif", headers={"Cache-Control": "no-store"})
+    raise HTTPException(404, "phytoguarddl_logo.gif not found")
 
 
-@app.get("/", response_class=HTMLResponse)
+@app.get("/phytoguarddl_icon.gif", include_in_schema=False)
+def serve_icon_gif():
+    p = BASE_V2 / "webserver/phytoguarddl_icon.gif"
+    if p.exists():
+        return FileResponse(str(p), media_type="image/gif", headers={"Cache-Control": "no-store"})
+    raise HTTPException(404, "phytoguarddl_icon.gif not found")
+
+
+@app.get("/phytoguarddl_logo_live.html", response_class=HTMLResponse, include_in_schema=False)
+def serve_logo_live():
+    p = BASE_V2 / "webserver/phytoguarddl_logo_live.html"
+    if p.exists():
+        return HTMLResponse(content=p.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
+    raise HTTPException(404, "phytoguarddl_logo_live.html not found")
+
+
+@app.get("/phytoguarddl_story.gif", include_in_schema=False)
+def serve_story_gif():
+    p = BASE_V2 / "webserver/phytoguarddl_story.gif"
+    if p.exists():
+        return FileResponse(str(p), media_type="image/gif", headers={"Cache-Control": "no-store"})
+    raise HTTPException(404, "phytoguarddl_story.gif not found")
+
+
+@app.get("/phytoguarddl_story_live.html", response_class=HTMLResponse, include_in_schema=False)
+def serve_story_live():
+    p = BASE_V2 / "webserver/phytoguarddl_story_live.html"
+    if p.exists():
+        return HTMLResponse(content=p.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
+    raise HTTPException(404, "phytoguarddl_story_live.html not found")
+
+
+@app.get("/assets/guide/{filename}", include_in_schema=False)
+def serve_guide_asset(filename: str):
+    if not re.match(r"^[A-Za-z0-9_.-]+\.(png|svg|jpg|webp)$", filename):
+        raise HTTPException(400, "Invalid asset filename")
+    p = GUIDE_DIR / filename
+    if p.exists():
+        mt = "image/svg+xml" if filename.endswith(".svg") else "image/png" if filename.endswith(".png") else "image/jpeg"
+        return FileResponse(str(p), media_type=mt, headers={"Cache-Control": "no-store"})
+    raise HTTPException(404, f"Guide asset {filename} not found")
+
+
+@app.get("/assets/benchmarks/{filename}", include_in_schema=False)
+def serve_benchmark_asset(filename: str):
+    if not re.match(r"^[A-Za-z0-9_.-]+\.(png|svg|jpg|webp)$", filename):
+        raise HTTPException(400, "Invalid benchmark asset filename")
+    p = BASE_V2 / "webserver/bench_assets" / filename
+    if p.exists():
+        mt = "image/svg+xml" if filename.endswith(".svg") else "image/png" if filename.endswith(".png") else "image/jpeg"
+        return FileResponse(str(p), media_type=mt, headers={"Cache-Control": "no-store"})
+    raise HTTPException(404, f"Benchmark asset {filename} not found")
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def serve_favicon():
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#881337"/><path d="M5.5 18.5C5.5 11.2 10.2 5.2 18.5 4.8C18.2 13.0 13.0 18.5 5.5 18.5Z" fill="rgba(255,255,255,0.18)" stroke="#fff" stroke-width="1.7" stroke-linejoin="round"/><path d="M5.5 18.5L14.5 9.5M10.2 13.8L9.6 9.8M12.3 11.7L16.0 12.2" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/><circle cx="14.7" cy="9.3" r="1.4" fill="#fff"/><circle cx="9.6" cy="9.6" r="1.2" fill="#fff"/><circle cx="16.2" cy="12.2" r="1.2" fill="#fff"/></svg>'
+    return Response(content=svg, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+@app.get("/prediction", response_class=HTMLResponse, include_in_schema=False)
+@app.get("/compare", response_class=HTMLResponse, include_in_schema=False)
+@app.get("/methods", response_class=HTMLResponse, include_in_schema=False)
+@app.get("/overview", response_class=HTMLResponse, include_in_schema=False)
+@app.get("/validation", response_class=HTMLResponse, include_in_schema=False)
+@app.get("/standalone", response_class=HTMLResponse, include_in_schema=False)
+@app.get("/guide", response_class=HTMLResponse, include_in_schema=False)
+@app.get("/contact", response_class=HTMLResponse, include_in_schema=False)
 def serve_portal():
     if HTML_FILE.exists():
         return HTMLResponse(
             content=HTML_FILE.read_text(encoding="utf-8"),
             headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
         )
-    return "<h1>PhytoGuardDL Server Online</h1><p>Visit <a href='/docs'>/docs</a> for API Documentation.</p>"
+    return "<h1>PhytoGuardDL Server Online</h1><p>Visit <a href='/docs'>/docs</a> for OpenAPI Documentation.</p>"
 
 
-@app.get("/docs", response_class=HTMLResponse)
-def serve_custom_docs():
-    """Robust Interactive API Explorer."""
-    html_content = f"""
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="UTF-8">
-      <title>PhytoGuardDL API Documentation</title>
-      <style>
-        body {{ font-family: sans-serif; background: #fafaf7; padding: 20px; line-height: 1.6; }}
-        .card {{ background: #fff; padding: 20px; border-radius: 8px; border: 1px solid #ddd; margin-bottom: 20px; }}
-        pre {{ background: #1e293b; color: #f8fafc; padding: 14px; border-radius: 6px; overflow-x: auto; }}
-        button {{ background: #0a3d2e; color: #fff; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; }}
-      </style>
-    </head>
-    <body>
-      <h1>PhytoGuardDL API Explorer</h1>
-      <div class="card">
-        <h3>POST /predict</h3>
-        <p>Single sequence prediction &amp; Phase II functional annotation.</p>
-        <pre>{{"sequence": "MKLLSKT...", "name": "FLS2"}}</pre>
-      </div>
-      <div class="card">
-        <h3>POST /batch</h3>
-        <p>Batch FASTA screening (up to 50,000 sequences).</p>
-      </div>
-    </body>
-    </html>
-    """
-    return HTMLResponse(content=html_content)
+@app.get("/download/sample-fasta", tags=["Reports & Downloads"], summary="Download curated 5-gene sample FASTA")
+def download_sample_fasta():
+    if SAMPLE_FASTA_FILE.exists():
+        return FileResponse(
+            str(SAMPLE_FASTA_FILE),
+            media_type="text/plain",
+            headers={"Content-Disposition": "attachment; filename=PhytoGuardDL_sample_5genes.fasta"},
+        )
+    raise HTTPException(404, "Sample FASTA file not found")
 
 
-@app.post("/api/predict")
-@app.post("/predict")
+@app.post("/api/predict", tags=["Prediction"], summary="Predict a single protein or CDS sequence")
+@app.post("/predict", include_in_schema=False)
 def predict_endpoint(req: PredictRequest, background_tasks: BackgroundTasks):
     seq = re.sub(r"\s+", "", req.sequence)
     if not seq:
         raise HTTPException(400, "Empty sequence provided.")
     try:
-        res = predict_sequence(seq, req.name or "query")
+        res = predict_sequence(
+            seq,
+            req.name or "query",
+            threshold=req.threshold,
+            mode=req.mode or "full",
+            input_type=req.input_type or "auto",
+        )
         if req.email and req.email.strip():
             background_tasks.add_task(send_results_email_task, req.email.strip(), [res])
         return res
@@ -1037,58 +1167,101 @@ def predict_endpoint(req: PredictRequest, background_tasks: BackgroundTasks):
         raise HTTPException(500, f"Prediction error: {e}")
 
 
-@app.post("/api/batch")
-@app.post("/batch")
+def _finalize_batch_job_payload(job_id: str, results: List[Dict[str, Any]], elapsed_s: float):
+    defense_count = sum(
+        1 for r in results
+        if r.get("prediction")
+        and "NON-" not in str(r.get("prediction")).upper()
+        and "BASAL" not in str(r.get("prediction")).upper()
+        and "INVALID" not in str(r.get("prediction")).upper()
+        and "ERROR" not in str(r.get("prediction")).upper()
+    )
+    return {
+        "job_id": job_id,
+        "status": "finished",
+        "timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "elapsed_seconds": round(elapsed_s, 3),
+        "total": len(results),
+        "processed": len(results),
+        "defense": defense_count,
+        "non_defense": len(results) - defense_count,
+        "results": results,
+    }
+
+
+def _run_async_batch_job(job_id: str, records, threshold, mode, input_type, email):
+    t0 = time.time()
+    job_file = JOBS_DIR / f"{job_id}.json"
+
+    def _on_progress(done_n, tot_n):
+        try:
+            with open(job_file, "w", encoding="utf-8") as jf:
+                json.dump({"job_id": job_id, "status": "running", "processed": done_n, "total": tot_n}, jf)
+        except Exception:
+            pass
+
+    try:
+        results, _ = predict_sequence_batch(records, threshold=threshold, mode=mode, input_type=input_type, progress_cb=_on_progress)
+        job_data = _finalize_batch_job_payload(job_id, results, time.time() - t0)
+    except Exception as exc:
+        job_data = {"job_id": job_id, "status": "failed", "error": str(exc), "total": len(records), "processed": 0, "results": []}
+    with open(job_file, "w", encoding="utf-8") as f:
+        json.dump(job_data, f)
+    if email and job_data.get("status") == "finished":
+        send_results_email_task(email, job_data.get("results", []))
+
+
+@app.post("/api/batch", tags=["Prediction"], summary="Batch FASTA screening (up to 50,000 sequences)")
+@app.post("/batch", include_in_schema=False)
 def batch_predict_endpoint(req: BatchRequest, background_tasks: BackgroundTasks):
+    if meta_lr_model is None:
+        raise HTTPException(503, f"Production model unavailable: {MODEL_LOAD_ERROR or 'not loaded'}")
+    _prune_old_jobs(max_age_days=7)
     records = parse_fasta_text(req.fasta)
     if not records:
         raise HTTPException(400, "No valid FASTA records found in input.")
     if len(records) > 50000:
         raise HTTPException(400, "Maximum batch size exceeded (50,000 max).")
 
-    results = []
-    errors = []
-    for name, seq in records:
-        clean_s = re.sub(r"\s+", "", seq)
-        if not clean_s:
-            continue
-        try:
-            r = predict_sequence(clean_s, name)
-            results.append(r)
-        except ValueError as e:
-            errors.append(str(e))
-            results.append({"name": name, "error": str(e), "prediction": "INVALID INPUT"})
-        except Exception as e:
-            results.append({"name": name, "error": str(e), "prediction": "ERROR"})
+    job_id = f"pg_job_{uuid.uuid4().hex[:10]}"
+    job_file = JOBS_DIR / f"{job_id}.json"
+    in_type = req.input_type or "auto"
+    mode_val = req.mode or "full"
+    email_val = req.email.strip() if req.email and req.email.strip() else ""
 
+    if bool(req.async_mode) or len(records) > 1000:
+        with open(job_file, "w", encoding="utf-8") as f:
+            json.dump({"job_id": job_id, "status": "running", "processed": 0, "total": len(records)}, f)
+        background_tasks.add_task(_run_async_batch_job, job_id, records, req.threshold, mode_val, in_type, email_val)
+        return {
+            "job_id": job_id,
+            "status": "running",
+            "processed": 0,
+            "total": len(records),
+            "poll_url": f"/api/job/{job_id}",
+            "bookmark_url": f"/?job={job_id}",
+        }
+
+    t0 = time.time()
+    results, errors = predict_sequence_batch(records, threshold=req.threshold, mode=mode_val, input_type=in_type)
     if len(errors) == len(records) and len(records) > 0:
         raise HTTPException(400, errors[0])
 
-    defense_count = sum(1 for r in results if r.get("prediction") == "DEFENSE GENE")
-    job_id = f"pg_job_{uuid.uuid4().hex[:10]}"
-    job_data = {
-        "job_id": job_id,
-        "status": "finished",
-        "timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "total": len(results),
-        "defense": defense_count,
-        "non_defense": len(results) - defense_count,
-        "results": results,
-    }
-    job_file = JOBS_DIR / f"{job_id}.json"
+    job_data = _finalize_batch_job_payload(job_id, results, time.time() - t0)
     with open(job_file, "w", encoding="utf-8") as f:
         json.dump(job_data, f, indent=2)
 
-    if req.email and req.email.strip():
-        background_tasks.add_task(send_results_email_task, req.email.strip(), results)
+    if email_val:
+        background_tasks.add_task(send_results_email_task, email_val, results)
 
     return {
         "job_id": job_id,
         "status": "finished",
+        "elapsed_seconds": job_data["elapsed_seconds"],
         "results": results,
         "total": len(results),
-        "defense": defense_count,
-        "non_defense": len(results) - defense_count,
+        "defense": job_data["defense"],
+        "non_defense": job_data["non_defense"],
         "bookmark_url": f"/?job={job_id}",
     }
 
@@ -1101,61 +1274,113 @@ def send_results_email_task(email: str, results: List[Dict[str, Any]]):
         clean_email = re.sub(r"[^\w@.-]", "_", email)
         out_csv = EMAIL_DIR / f"results_{clean_email}_{timestamp}.csv"
 
-        with open(out_csv, "w", encoding="utf-8") as f:
-            f.write("name,length,prediction,confidence,ensemble_score,tier1_category,tier2_subtype,multilabel_tags,phase2_class,phase2_class_title,subcellular_localization,signal_peptide,tm_helices,phytohormone_pathway,catalytic_motifs,primary_immune_circuit,circuit_cascade,sa_balance_index,dominant_hormone_axis,evpi_score,evpi_rank_tier,crispr_grnas,qrt_pcr_forward_primer,qrt_pcr_reverse_primer,qrt_pcr_amplicon_bp,locus_domain_coordinates,go_terms,kegg_pathways,pfam_domains,esm2_score,mlp_score,xgboost_score,rf_score,threshold\n")
-            for r in results:
-                if "ensemble_score" in r:
-                    p2 = r.get("phase2") or {}
-                    t1 = (p2.get("tier1_category") or "N/A").replace('"', '""')
-                    t2 = (p2.get("tier2_subtype") or "N/A").replace('"', '""')
-                    mtags = ";".join(p2.get("multilabel_tags", []))
-                    p2_cls = p2.get("phase2_class", "N/A")
-                    p2_title = (p2.get("phase2_class_title") or "N/A").replace('"', '""')
-                    loc = (p2.get("subcellular_localization") or "N/A").replace('"', '""')
-                    sp = (p2.get("signal_peptide") or "N/A").replace('"', '""')
-                    tm = (p2.get("tm_helices") or "N/A").replace('"', '""')
-                    phyto = (p2.get("phytohormone_pathway") or "N/A").replace('"', '""')
-                    cat_motifs = ";".join([f"{m.get('motif_name')}:{m.get('start_res')}-{m.get('end_res')}[{m.get('matched_seq')}]({m.get('status')})" for m in p2.get("catalytic_motifs", [])])
-                    
-                    circ = p2.get("immune_circuit_mapping") or {}
-                    p_circ = (circ.get("primary_circuit") or "N/A").replace('"', '""')
-                    c_casc = (circ.get("circuit_cascade") or "N/A").replace('"', '""')
-                    sa_idx = circ.get("phytohormone_balance_index", "N/A")
-                    dom_axis = (circ.get("dominant_hormone_axis") or "N/A").replace('"', '""')
-                    
-                    evpi = p2.get("evpi_and_crispr") or {}
-                    ev_score = evpi.get("evpi_score", "N/A")
-                    ev_tier = (evpi.get("evpi_rank_tier") or "N/A").replace('"', '""')
-                    grnas = ";".join([f"{g.get('target_id')}:{g.get('sequence_5to3')}" for g in evpi.get("crispr_grnas", [])])
-                    qp = evpi.get("qrt_pcr_primers") or {}
-                    f_prim = (qp.get("forward_primer") or "N/A").replace('"', '""')
-                    r_prim = (qp.get("reverse_primer") or "N/A").replace('"', '""')
-                    amp_bp = qp.get("amplicon_size_bp", "N/A")
+        def _is_pos(r):
+            p = str(r.get("prediction") or "").upper()
+            return bool(p) and ("NON-" not in p) and ("BASAL" not in p)
 
-                    doms = ";".join([f"{d.get('domain_name')}:{d.get('start_res')}-{d.get('end_res')}" for d in p2.get("domain_locations", [])])
-                    go = ";".join(p2.get("go_terms", []))
-                    kegg = ";".join(p2.get("kegg_pathways", []))
-                    pfam = ";".join(p2.get("pfam_domains", []))
-                    
-                    f.write(f'"{r.get("name")}",{r.get("length")},"{r.get("prediction")}","{r.get("confidence")}",{r.get("ensemble_score")},"{t1}","{t2}","{mtags}","{p2_cls}","{p2_title}","{loc}","{sp}","{tm}","{phyto}","{cat_motifs}","{p_circ}","{c_casc}",{sa_idx},"{dom_axis}",{ev_score},"{ev_tier}","{grnas}","{f_prim}","{r_prim}",{amp_bp},"{doms}","{go}","{kegg}","{pfam}",{r.get("esm2_score")},{r.get("mlp_score")},{r.get("xgboost_score")},{r.get("rf_score")},{r.get("threshold", deploy_threshold)}\n')
+        def _is_tier1(r):
+            sc = float(r.get("ensemble_score") or 0.0)
+            thr = float(r.get("threshold") or deploy_threshold)
+            if sc < 0.85 or not _is_pos(r):
+                return False
+            mscores = [
+                float(r.get("mlp_score") or 0.0),
+                float(r.get("xgboost_score") or 0.0),
+                float(r.get("hgb_score") if r.get("hgb_score") is not None else (r.get("xgboost_score") or 0.0)),
+                float((r.get("extratrees_score") if r.get("extratrees_score") is not None else r.get("esm2_score")) or 0.0),
+                float(r.get("rf_score") or 0.0),
+            ]
+            return all(v >= thr for v in mscores)
+
+        export_cols = [
+            "name", "length", "prediction", "biological_axis", "tier1_breeding_priority",
+            "confidence", "ensemble_score", "threshold",
+            "mlp_score", "xgboost_score", "hgb_score", "extratrees_score", "rf_score",
+            "prob_biotic_defense", "prob_abiotic_stress", "prob_dual_crosstalk",
+            "phase2_functional_class", "subcellular_localization", "signal_peptide", "tm_helices",
+            "phytohormone_pathway", "locus_domain_coordinates", "go_terms", "kegg_pathways",
+            "pfam_domains", "recommended_validation_assay",
+            "mw_kda", "theoretical_pi", "gravy", "charge_ph7", "aliphatic_index", "aromaticity", "cys_pct",
+        ]
+
+        with open(out_csv, "w", encoding="utf-8") as f:
+            f.write(",".join(export_cols) + "\n")
+            for r in results:
+                if "ensemble_score" not in r:
+                    continue
+                p2 = r.get("phase2") or {}
+                axp = p2.get("axis_probabilities") or {}
+                props = r.get("properties") or {}
+                doms = "; ".join(f"{d.get('domain_name')}({d.get('start_res')}-{d.get('end_res')})" for d in (p2.get("domain_locations") or []))
+                vals = [
+                    r.get("name") or "query",
+                    r.get("length") or 0,
+                    r.get("prediction") or "N/A",
+                    r.get("biological_axis") or p2.get("biological_axis") or "Basal Control",
+                    "Tier-1 (5/5)" if _is_tier1(r) else "Standard",
+                    r.get("confidence") or "N/A",
+                    f"{float(r.get('ensemble_score') or 0.0):.4f}",
+                    f"{float(r.get('threshold') or deploy_threshold):.4f}",
+                    f"{float(r.get('mlp_score') or 0.0):.4f}",
+                    f"{float(r.get('xgboost_score') or 0.0):.4f}",
+                    f"{float(r.get('hgb_score') if r.get('hgb_score') is not None else (r.get('xgboost_score') or 0.0)):.4f}",
+                    f"{float((r.get('extratrees_score') if r.get('extratrees_score') is not None else r.get('esm2_score')) or 0.0):.4f}",
+                    f"{float(r.get('rf_score') or 0.0):.4f}",
+                    f"{float(axp.get('Biotic Defense') or 0.0):.4f}",
+                    f"{float(axp.get('Abiotic Stress') or 0.0):.4f}",
+                    f"{float(axp.get('Dual Crosstalk') or 0.0):.4f}",
+                    p2.get("phase2_class") or "Basal / Housekeeping",
+                    p2.get("subcellular_localization") or "N/A",
+                    p2.get("signal_peptide") or "None",
+                    p2.get("tm_helices") or "0 TM",
+                    p2.get("phytohormone_pathway") or "N/A",
+                    doms or "None",
+                    "; ".join(p2.get("go_terms") or []) or "None",
+                    "; ".join(p2.get("kegg_pathways") or []) or "None",
+                    "; ".join(p2.get("pfam_domains") or []) or "None",
+                    p2.get("recommended_assay") or "N/A",
+                    props.get("mw_kda", "N/A"),
+                    props.get("pi_est", "N/A"),
+                    props.get("gravy", "N/A"),
+                    props.get("charge_ph7", "N/A"),
+                    props.get("aliphatic_index", "N/A"),
+                    props.get("aromaticity", "N/A"),
+                    props.get("cys_pct", "N/A"),
+                ]
+                esc = ['"' + str(v).replace('"', '""') + '"' for v in vals]
+                f.write(",".join(esc) + "\n")
 
         total = len(results)
-        defense_count = sum(1 for r in results if r.get("prediction") == "DEFENSE GENE")
-        non_defense = total - defense_count
+        pos_count = sum(1 for r in results if _is_pos(r))
+        tier1_count = sum(1 for r in results if _is_tier1(r))
+        basal_count = total - pos_count
 
         rows_html = ""
-        for r in results[:15]:
-            pred = r.get("prediction", "NON-DEFENSE")
-            badge_style = "background:#d4edda;color:#155724;" if pred == "DEFENSE GENE" else "background:#f8d7da;color:#721c24;"
-            score_val = r.get("ensemble_score", 0.0)
-            p2_title = (r.get("phase2") or {}).get("phase2_class_title", "N/A") if pred == "DEFENSE GENE" else "—"
+        for r in results[:20]:
+            pos = _is_pos(r)
+            t1 = _is_tier1(r)
+            p2 = r.get("phase2") or {}
+            ax = r.get("biological_axis") or p2.get("biological_axis") or ("Stress/Defense" if pos else "Basal Control")
+            if not pos:
+                badge_style = "background:#f1f5f9;color:#475569;"
+            elif "Crosstalk" in ax:
+                badge_style = "background:#f3e8ff;color:#6b21a8;"
+            elif "Abiotic" in ax:
+                badge_style = "background:#e0f2fe;color:#075985;"
+            else:
+                badge_style = "background:#d4edda;color:#155724;"
+            score_val = float(r.get("ensemble_score") or 0.0)
+            p2_cls = p2.get("phase2_class", "Basal / Housekeeping") if pos else "Basal Control"
+            loc = p2.get("subcellular_localization", "—") if pos else "—"
+            t1_tag = '<span style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;padding:2px 6px;border-radius:10px;font-size:10px;font-weight:700;">TIER-1</span>' if t1 else "—"
             rows_html += f"""
             <tr>
-              <td style="padding:8px 12px;border:1px solid #ddd8cf;"><strong>{r.get('name')}</strong></td>
-              <td style="padding:8px 12px;border:1px solid #ddd8cf;">{r.get('length')} aa</td>
-              <td style="padding:8px 12px;border:1px solid #ddd8cf;font-family:monospace;">{score_val:.4f}</td>
-              <td style="padding:8px 12px;border:1px solid #ddd8cf;"><span style="{badge_style}padding:3px 8px;border-radius:12px;font-weight:600;font-size:11px;">{pred}</span></td>
-              <td style="padding:8px 12px;border:1px solid #ddd8cf;font-size:12px;">{p2_title}</td>
+              <td style="padding:8px 10px;border:1px solid #ddd8cf;"><strong>{html.escape(str(r.get('name', '')))}</strong></td>
+              <td style="padding:8px 10px;border:1px solid #ddd8cf;">{int(r.get('length') or 0)} aa</td>
+              <td style="padding:8px 10px;border:1px solid #ddd8cf;font-family:monospace;font-weight:700;">{score_val:.4f}</td>
+              <td style="padding:8px 10px;border:1px solid #ddd8cf;"><span style="{badge_style}padding:3px 8px;border-radius:12px;font-weight:600;font-size:11px;">{html.escape(str(ax))}</span></td>
+              <td style="padding:8px 10px;border:1px solid #ddd8cf;font-size:12px;">{html.escape(str(p2_cls))}<br/><span style="color:#64748b;font-size:11px;">{html.escape(str(loc))}</span></td>
+              <td style="padding:8px 10px;border:1px solid #ddd8cf;text-align:center;">{t1_tag}</td>
             </tr>"""
 
         html_email = f"""
@@ -1163,126 +1388,168 @@ def send_results_email_task(email: str, results: List[Dict[str, Any]]):
         <html>
         <head><meta charset="utf-8"/></head>
         <body style="font-family:'DM Sans',Segoe UI,Arial,sans-serif;background-color:#fafaf7;color:#1c1b18;margin:0;padding:20px;">
-        <div style="max-width:680px;margin:0 auto;background:#ffffff;border:1px solid #ddd8cf;border-radius:12px;overflow:hidden;">
+        <div style="max-width:720px;margin:0 auto;background:#ffffff;border:1px solid #ddd8cf;border-radius:12px;overflow:hidden;">
           <div style="background:#0a3d2e;color:#ffffff;padding:24px 32px;text-align:center;">
-            <h1 style="font-size:22px;margin:0;font-weight:700;">PhytoGuardDL Two-Phase Prediction Results</h1>
-            <p style="color:#7dcea0;font-size:13px;margin:4px 0 0 0;">Laboratory of Genome Informatics · CDFD, Hyderabad, India</p>
+            <h1 style="font-size:21px;margin:0;font-weight:700;">PhytoGuardDL Phase I &amp; Phase II Prediction Results</h1>
+            <p style="color:#a7f3d0;font-size:13px;margin:5px 0 0 0;">Laboratory of Genome Informatics · BRIC-CDFD, Hyderabad, India</p>
           </div>
-          <div style="padding:28px 32px;line-height:1.7;">
+          <div style="padding:28px 32px;line-height:1.68;">
             <p>Dear Researcher,</p>
-            <p>Your sequence prediction and Phase II 5-pillar functional annotations on <strong>PhytoGuardDL</strong> are complete. Summary details are provided below:</p>
-            
-            <table style="width:100%;margin:20px 0;border-collapse:collapse;">
+            <p>Your unified plant biotic defense, abiotic stress, and dual crosstalk analysis on <strong>PhytoGuardDL</strong> is complete. Phase I ensemble scores and Phase II functional annotations are summarized below:</p>
+
+            <table style="width:100%;margin:18px 0;border-collapse:separate;border-spacing:8px;">
               <tr>
-                <td style="background:#f2ede4;border:1px solid #ddd8cf;border-radius:8px;padding:14px;text-align:center;width:33%;">
+                <td style="background:#f2ede4;border:1px solid #ddd8cf;border-radius:8px;padding:12px;text-align:center;width:25%;">
                   <div style="font-size:20px;font-weight:700;color:#0a3d2e;">{total}</div>
-                  <div style="font-size:11px;color:#7a7570;text-transform:uppercase;">Total Analyzed</div>
+                  <div style="font-size:11px;color:#5c5852;text-transform:uppercase;">Total Analyzed</div>
                 </td>
-                <td style="background:#f2ede4;border:1px solid #ddd8cf;border-radius:8px;padding:14px;text-align:center;width:33%;">
-                  <div style="font-size:20px;font-weight:700;color:#0F6E56;">{defense_count}</div>
-                  <div style="font-size:11px;color:#7a7570;text-transform:uppercase;">Defense Genes</div>
+                <td style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:12px;text-align:center;width:25%;">
+                  <div style="font-size:20px;font-weight:700;color:#0F6E56;">{pos_count}</div>
+                  <div style="font-size:11px;color:#166534;text-transform:uppercase;">Stress &amp; Defense</div>
                 </td>
-                <td style="background:#f2ede4;border:1px solid #ddd8cf;border-radius:8px;padding:14px;text-align:center;width:33%;">
-                  <div style="font-size:20px;font-weight:700;color:#993C1D;">{non_defense}</div>
-                  <div style="font-size:11px;color:#7a7570;text-transform:uppercase;">Non-Defense</div>
+                <td style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:12px;text-align:center;width:25%;">
+                  <div style="font-size:20px;font-weight:700;color:#b45309;">{tier1_count}</div>
+                  <div style="font-size:11px;color:#92400e;text-transform:uppercase;">Tier-1 (5/5)</div>
+                </td>
+                <td style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;text-align:center;width:25%;">
+                  <div style="font-size:20px;font-weight:700;color:#64748b;">{basal_count}</div>
+                  <div style="font-size:11px;color:#475569;text-transform:uppercase;">Basal / Control</div>
                 </td>
               </tr>
             </table>
 
-            <p><strong>Prediction &amp; 5-Pillar Functional Annotation Summary:</strong></p>
-            <table style="width:100%;border-collapse:collapse;margin-top:14px;font-size:12px;">
+            <p><strong>Phase I &amp; Phase II Functional Decoding Summary:</strong></p>
+            <table style="width:100%;border-collapse:collapse;margin-top:12px;font-size:12px;">
               <thead>
                 <tr style="background:#e8f5ee;color:#0a3d2e;">
-                  <th style="padding:8px 12px;border:1px solid #ddd8cf;text-align:left;">Sequence Name</th>
-                  <th style="padding:8px 12px;border:1px solid #ddd8cf;text-align:left;">Length</th>
-                  <th style="padding:8px 12px;border:1px solid #ddd8cf;text-align:left;">Ensemble Score</th>
-                  <th style="padding:8px 12px;border:1px solid #ddd8cf;text-align:left;">Phase I Result</th>
-                  <th style="padding:8px 12px;border:1px solid #ddd8cf;text-align:left;">Phase II Subtype</th>
+                  <th style="padding:8px 10px;border:1px solid #ddd8cf;text-align:left;">Sequence</th>
+                  <th style="padding:8px 10px;border:1px solid #ddd8cf;text-align:left;">Length</th>
+                  <th style="padding:8px 10px;border:1px solid #ddd8cf;text-align:left;">Score</th>
+                  <th style="padding:8px 10px;border:1px solid #ddd8cf;text-align:left;">Biological Axis</th>
+                  <th style="padding:8px 10px;border:1px solid #ddd8cf;text-align:left;">Phase II Class &amp; Localization</th>
+                  <th style="padding:8px 10px;border:1px solid #ddd8cf;text-align:center;">Priority</th>
                 </tr>
               </thead>
               <tbody>
                 {rows_html}
               </tbody>
             </table>
-            {'<p style="font-size:12px;color:#7a7570;margin-top:8px;"><em>... showing top 15 of ' + str(total) + ' sequences. Complete dataset is attached in CSV.</em></p>' if total > 15 else ''}
-            
-            <p style="margin-top:20px;font-size:13px;color:#4a4740;">The full dataset containing locus domain positions, catalytic motifs, immune signaling circuits, SA balance index, EVPI scores, SpCas9 gRNA targets, and qRT-PCR primers is attached in CSV format.</p>
+            {'<p style="font-size:12px;color:#7a7570;margin-top:8px;"><em>Showing top 20 of ' + str(total) + ' sequences. The complete 33-column dataset is attached in CSV format.</em></p>' if total > 20 else ''}
+
+            <p style="margin-top:18px;font-size:13px;color:#4a4740;">The attached 33-column CSV contains all Phase I base-model probabilities, Tier-1 (5/5) priority flags, Phase II 3-axis probabilities, functional class, subcellular localization, signal peptide/TM topology, hormone pathways, locus domain coordinates, verified Pfam/GO/KEGG annotations, recommended validation assays, and 8 biophysical descriptors.</p>
           </div>
-          <div style="background:#f2ede4;border-top:1px solid #ddd8cf;padding:18px 32px;font-size:12px;color:#7a7570;text-align:center;">
-            <p style="margin:0;"><strong>PhytoGuardDL Web Server</strong> &copy; 2026 CDFD<br/>Inner Ring Road, Uppal, Hyderabad – 500039, Telangana, India<br/>Contact: <a href="mailto:akmlgi2021@gmail.com" style="color:#1a6b4a;">akmlgi2021@gmail.com</a></p>
+          <div style="background:#f2ede4;border-top:1px solid #ddd8cf;padding:16px 32px;font-size:12px;color:#7a7570;text-align:center;">
+            <p style="margin:0;"><strong>PhytoGuardDL Web Server</strong> &copy; 2026 BRIC-CDFD · MIT License<br/>Laboratory of Genome Informatics, Inner Ring Road, Uppal, Hyderabad – 500039, Telangana, India<br/>Contact: <a href="mailto:akmlgi2021@gmail.com" style="color:#1a6b4a;">akmlgi2021@gmail.com</a></p>
           </div>
         </div>
         </body>
         </html>
         """
 
-        subject = f"PhytoGuardDL Two-Phase Results: {defense_count}/{total} Defense Genes Classified"
+        subject = f"PhytoGuardDL Results: {pos_count}/{total} Stress & Defense Genes ({tier1_count} Tier-1 Priority)"
         send_smtp_email(email, subject, html_email, out_csv)
     except Exception as err:
-        print(f"  ❌ Background email dispatch error for {email}: {err}")
+        print(f"  Background email dispatch error for {email}: {err}")
 
 
-@app.post("/api/send-results")
-def send_results_endpoint(req: SendResultsRequest, background_tasks: BackgroundTasks):
-    if req.email and req.email.strip():
-        background_tasks.add_task(send_results_email_task, req.email.strip(), req.results)
+@app.post("/api/send-results", tags=["Server & Support"], summary="Email CSV report for a completed job")
+def send_results_endpoint(req: SendResultsRequest, request: Request, background_tasks: BackgroundTasks):
+    client_ip = (request.headers.get("x-forwarded-for", "").split(",")[0].strip()) or (request.client.host if request.client else "unknown")
+    _check_rate_limit(client_ip, "send_results", max_calls=5, window_s=600)
+    email = (req.email or "").strip()
+    if not _EMAIL_RE.match(email):
+        raise HTTPException(400, "Please provide a valid email address.")
+    if not req.job_id or not _JOB_ID_RE.match(req.job_id):
+        raise HTTPException(400, "A valid server-generated job_id is required to email results (prevents open SMTP relay).")
+    job_file = JOBS_DIR / f"{req.job_id}.json"
+    if not job_file.exists():
+        raise HTTPException(404, f"Job '{req.job_id}' not found or expired.")
+    with open(job_file, "r", encoding="utf-8") as jf:
+        job_data = json.load(jf)
+    results = job_data.get("results") or []
+    if not results:
+        raise HTTPException(400, "No prediction results available for this job.")
+    background_tasks.add_task(send_results_email_task, email, results)
     return {
         "status": "success",
-        "message": f"Email processing queued for {req.email}.",
-        "email_sent": True
+        "message": f"Email processing queued for {email}.",
+        "email_sent": True,
     }
 
 
-@app.post("/api/contact")
-def contact_endpoint(req: ContactRequest):
+@app.post("/api/contact", tags=["Server & Support"], summary="Submit a user inquiry to LGI, BRIC-CDFD")
+def contact_endpoint(req: ContactRequest, request: Request, background_tasks: BackgroundTasks):
+    client_ip = (request.headers.get("x-forwarded-for", "").split(",")[0].strip()) or (request.client.host if request.client else "unknown")
+    _check_rate_limit(client_ip, "contact", max_calls=5, window_s=600)
+    email = (req.email or "").strip()
+    if not _EMAIL_RE.match(email):
+        raise HTTPException(400, "Please provide a valid email address.")
+    first_name = (req.first_name or "").strip()
+    last_name = (req.last_name or "").strip()
+    institution = (req.institution or req.affiliation or "").strip()
+    subject = (req.subject or "PhytoGuardDL Inquiry").strip()[:200]
+    message = (req.message or "").strip()[:5000]
+    if not first_name or not message:
+        raise HTTPException(400, "First name and message are required.")
+
     timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    clean_email = re.sub(r"[^\w@.-]", "_", req.email)
+    clean_email = re.sub(r"[^\w@.-]", "_", email)
     out_file = CONTACT_DIR / f"message_{timestamp}_{clean_email}.json"
 
+    record = {
+        "first_name": first_name,
+        "last_name": last_name,
+        "email": email,
+        "institution": institution,
+        "subject": subject,
+        "message": message,
+        "timestamp": timestamp,
+    }
     with open(out_file, "w", encoding="utf-8") as f:
-        json.dump(req.dict(), f, indent=2)
+        json.dump(record, f, indent=2)
 
+    ef, el, em, ei, es, emsg = map(html.escape, (first_name, last_name, email, institution or "N/A", subject, message))
     admin_html = f"""
     <!DOCTYPE html>
     <html>
     <body style="font-family:sans-serif;padding:20px;line-height:1.6;">
-      <h2 style="color:#0a3d2e;">PhytoGuardDL Web Inquiry</h2>
-      <p><strong>From:</strong> {req.first_name} {req.last_name} (&lt;<a href="mailto:{req.email}">{req.email}</a>&gt;)</p>
-      <p><strong>Institution:</strong> {req.institution or 'N/A'}</p>
-      <p><strong>Subject:</strong> {req.subject}</p>
+      <h2 style="color:#881337;">PhytoGuardDL Web Inquiry</h2>
+      <p><strong>From:</strong> {ef} {el} (&lt;<a href="mailto:{em}">{em}</a>&gt;)</p>
+      <p><strong>Institution:</strong> {ei}</p>
+      <p><strong>Subject:</strong> {es}</p>
       <hr style="border:none;border-top:1px solid #ccc;"/>
       <p><strong>Message:</strong></p>
-      <div style="background:#f2ede4;padding:16px;border-left:4px solid #1a6b4a;border-radius:6px;">
-        {req.message}
-      </div>
+      <div style="background:#faf8f8;padding:16px;border-left:4px solid #881337;border-radius:6px;white-space:pre-wrap;">{emsg}</div>
     </body>
     </html>
     """
-    send_smtp_email(GMAIL_SENDER, f"PhytoGuardDL Contact: {req.subject} ({req.first_name} {req.last_name})", admin_html)
-
     user_receipt_html = f"""
     <!DOCTYPE html>
     <html>
     <body style="font-family:sans-serif;padding:20px;line-height:1.6;color:#1c1b18;">
-      <div style="max-width:600px;margin:0 auto;background:#fff;border:1px solid #ddd;border-radius:10px;padding:24px;">
-        <h2 style="color:#0a3d2e;">Thank you for contacting PhytoGuardDL</h2>
-        <p>Dear {req.first_name},</p>
-        <p>We have received your message regarding <strong>"{req.subject}"</strong>. A team member from the Laboratory of Genome Informatics (CDFD) will review your query and get back to you shortly.</p>
+      <div style="max-width:600px;margin:0 auto;background:#fff;border:1px solid #e8dadc;border-radius:10px;padding:24px;">
+        <h2 style="color:#881337;margin-top:0;">Thank you for contacting PhytoGuardDL</h2>
+        <p>Dear {ef},</p>
+        <p>We have received your message regarding <strong>&ldquo;{es}&rdquo;</strong>. A team member from the Laboratory of Genome Informatics (BRIC-CDFD) will review your query and get back to you shortly.</p>
         <hr style="border:none;border-top:1px solid #eee;margin:20px 0;"/>
-        <p style="font-size:12px;color:#777;">Laboratory of Genome Informatics · CDFD Hyderabad, India<br/>Email: <a href="mailto:akmlgi2021@gmail.com">akmlgi2021@gmail.com</a></p>
+        <p style="font-size:12px;color:#64748b;">Laboratory of Genome Informatics · BRIC-CDFD, Inner Ring Road, Uppal, Hyderabad – 500039, Telangana, India<br/>Email: <a href="mailto:{html.escape(GMAIL_SENDER)}" style="color:#881337;">{html.escape(GMAIL_SENDER)}</a></p>
       </div>
     </body>
     </html>
     """
-    send_smtp_email(req.email, f"PhytoGuardDL Inquiry Received: {req.subject}", user_receipt_html)
+    if GMAIL_PASSWORD:
+        background_tasks.add_task(send_smtp_email, GMAIL_SENDER, f"PhytoGuardDL Contact: {subject} ({first_name} {last_name})", admin_html)
+        background_tasks.add_task(send_smtp_email, email, f"PhytoGuardDL Inquiry Received: {subject}", user_receipt_html)
 
-    return {"status": "success", "message": "Inquiry submitted successfully."}
+    return {"status": "success", "message": f"Inquiry submitted successfully. Confirmation sent to {email}." if GMAIL_PASSWORD else "Inquiry submitted successfully.", "email_enabled": bool(GMAIL_PASSWORD)}
 
 
-@app.get("/api/job/{job_id}")
+@app.get("/api/job/{job_id}", tags=["Prediction"], summary="Retrieve status or results of a batch job")
 def get_job_endpoint(job_id: str):
-    job_file = JOBS_DIR / f"{job_id}.json"
-    if not job_file.exists():
+    if not _JOB_ID_RE.match(job_id):
+        raise HTTPException(400, "Invalid job_id format.")
+    job_file = (JOBS_DIR / f"{job_id}.json").resolve()
+    if job_file.parent != JOBS_DIR.resolve() or not job_file.exists():
         raise HTTPException(404, f"Job '{job_id}' not found or expired.")
     with open(job_file, "r", encoding="utf-8") as f:
         data = json.load(f)
@@ -1290,127 +1557,176 @@ def get_job_endpoint(job_id: str):
     return data
 
 
-@app.get("/download/python-client")
-def download_python_client():
-    client_code = '''#!/usr/bin/env python3
-"""
-PhytoGuardDL Automated Python Web Services Client
-=================================================
-Nucleic Acids Research (NAR) Web Server Issue Reference Client
-Supports: /health, /api/predict (single), /api/batch (FASTA), /api/job/{id}
-
-Usage:
-  python phytoguarddl_client.py --health
-  python phytoguarddl_client.py --sequence "MKLLSKTFLILTLTFFFFGIALAKQSF..." --name "FLS2_AT5G46330"
-  python phytoguarddl_client.py --fasta proteome.fasta --out predictions.tsv
-  python phytoguarddl_client.py --job pg_job_xxxxxxxx
-"""
-import argparse
-import csv
-import json
-import urllib.request
-
-DEFAULT_URL = "https://phytoguarddl.cdfd.org.in"
-
-
-def get_json(url: str) -> dict:
-    with urllib.request.urlopen(url, timeout=60) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+_CURATED_BENCHMARK_FASTAS = {
+    "FLS2": ("FLS2_AT5G46330_Biotic_PRR_RLK", "MKLLSKTFLILTLTFFFFGIALAKQSFEPEIEALKSFKNGISNDPLGVLSDWTIIGSLRHCNWTGITCDSTGHVVSVSLLEKQLEGVLSPAIANLTYLQVLDLTSNSFTGKIPAEIGKLTELNQLILYLNYFSGSIPSGIWELKNIFYLDLRNNLLSGDVPEEICKTSSLVLIGFDYNNLTGKIPECLGDLVHLQMFVAAGNHLTGSIPVSIGTLANLTDLDLSGNQLTGKIPRDFGNLLNLQSLVLTENLLEGDIPAEIGNCSSLVQLELYDNQLTGKIPAELGNLVQLQALRIYKNKLTSSIPSSLFRLTQLTHLGLSENHLVGPISEEIGFLESLEVLTLHSNNFTGEFPQSITNLRNLTVLTVGFNNISGELPADLGLLTNLRNLSAHDNLLTGPIPSSISNCTGLKLLDLSHNQMTGEIPRGFGRMNLTFISIGRNHFTGEIPDDIFNCSNLETLSVADNNLTGTLKPLIGKLQKLRILQVSYNSLTGPIPREIGNLKDLNILYLHSNGFTGRIPREMSNLTLLQGLRMYSNDLEGPIPEEMFDMKLLSVLDLSNNKFSGQIPALFSKLESLTYLSLQGNKFNGSIPASLKSLSLLNTFDISDNLLTGTIPGELLASLKNMQLYLNFSNNLLTGTIPKELGKLEMVQEIDLSNNLFSGSIPRSLQACKNVFTLDFSQNNLSGHIPDEVFQGMDMIISLNLSRNSFSGEIPQSFGNMTHLVSLDLSSNNLTGEIPESLANLSTLKHLKLASNNLKGHVPESGVFKNINASDLMGNTDLCGSKKPLKPCTIKQKSSHFSKRTRVILIILGSAAALLLVLLLVLILTCCKKKEKKIENSSESSLPDLDSALKLKRFEPKELEQATDSFNSANIIGSSSLSTVYKGQLEDGTVIAVKVLNLKEFSAESDKWFYTEAKTLSQLKHRNLVKILGFAWESGKTKALVLPFMENGNLEDTIHGSAAPIGSLLEKIDLCVHIASGIDYLHSGYGFPIVHCDLKPANILLDSDRVAHVSDFGTARILGFREDGSTTASTSAFEGTIGYLAPEFAYMRKVTTKADVFSFGIIMMELMTKQRPTSLNDEDSQDMTLRQLVEKSIGNGRKGMVRVLDMELGDSIVSLKQEEAIEDFLKLCLFCTSSRPEDRPDMNEILTHLMKLRGKANSFREDRNEDREV"),
+    "DREB1A": ("DREB1A_AT4G25480_Abiotic_ColdDrought_TF", "MNSFSAFSEMFGSDYESSVSSGGDYIPTLASSCPKKPAGRKKFRETRHPIYRGVRRRNSGKWVCEVREPNKKTRIWLGTFQTAEMAARAHDVAALALRGRSACLNFADSAWRLRIPESTCAKDIQKAAAEAALAFQDEMCDATTDHGFDMEETLVEAIYTAEQSENAFYMHDEAMFEMPSLLANMAEGMLLPLPSVQWNHNHEVDGDDDDVSLWSY"),
+    "MPK6": ("MPK6_AT2G43790_Dual_Crosstalk_MAPK", "MDGGSGQPAADTEMTEAPGGFPAAAPSPQMPGIENIPATLSHGGRFIQYNIFGNIFEVTAKYKPPIMPIGKGAYGIVCSAMNSETNESVAIKKIANAFDNKIDAKRTLREIKLLRHMDHENIVAIRDIIPPPLRNAFNDVYIAYELMDTDLHQIIRSNQALSEEHCQYFLYQILRGLKYIHSANVLHRDLKPSNLLLNANCDLKICDFGLARVTSETDFMTEYVVTRWYRAPELLLNSSDYTAAIDVWSVGCIFMELMDRKPLFPGRDHVHQLRLLMELIGTPSEEELEFLNENAKRYIRQLPPYPRQSITDKFPTVHPLAIDLIEKMLTFDPRRRITVLDALAHPYLNSLHDISDEPECTIPFNFDFENHALSEEQMKELIYREALAFNPEYQQ"),
+    "RPM1": ("RPM1_AT3G07040_Biotic_CNL_NLR", "MASATVDFGIGRILSVLENETLLLSGVHGEIDKMKKELLIMKSFLEDTHKHGGNGSTTTTTQLFQTFVANTRDLAYQIEDILDEFGYHIHGYRSCAKIWRAFHFPRYMWARHSIAQKLGMVNVMIQSISDSMKRYYHSENYQAALLPPIDDGDAKWVNNISESSLFFSENSLVGIDAPKGKLIGRLLSPEPQRIVVAVVGMGGSGKTTLSANIFKSQSVRRHFESYAWVTISKSYVIEDVFRTMIKEFYKEADTQIPAELYSLGYRELVEKLVEYLQSKRYIVVLDDVWTTGLWREISIALPDGIYGSRVMMTTRDMNVASFPYGIGSTKHEIELLKEDEAWVLFSNKAFPASLEQCRTQNLEPIARKLVERCQGLPLAIASLGSMMSTKKFESEWKKVYSTLNWELNNNHELKIVRSIMFLSFNDLPYPLKRCFLYCSLFPVNYRMKRKRLIRMWMAQRFVEPIRGVKAEEVADSYLNELVYRNMLQVILWNPFGRPKAFKMHDVIWEIALSVSKLERFCDVYNDDSDGDDAAETMENYGSRHLCIQKEMTPDSIRATNLHSLLVCSSAKHKMELLPSLNLLRALDLEDSSISKLPDCLVTMFNLKYLNLSKTQVKELPKNFHKLVNLETLNTKHSKIEELPLGMWKLKKLRYLITFRRNEGHDSNWNYVLGTRVVPKIWQLKDLQVMDCFNAEDELIKNLGCMTQLTRISLVMVRREHGRDLCDSLNKIKRIRFLSLTSIDEEEPLEIDDLIATASIEKLFLAGKLERVPSWFNTLQNLTYLGLRGSQLQENAILSIQTLPRLVWLSFYNAYMGPRLRFAQGFQNLKILEIVQMKHLTEVVIEDGAMFELQKLYVRACRGLEYVPRGIENLINLQELHLIHVSNQLVERIRGEGSVDRSRVKHIPAIKHYFRTDNGSFYVSLSS"),
+    "WRKY33": ("WRKY33_AT2G38470_Dual_Crosstalk_WRKY", "MAASFLTMDNSRTRQNMNGSANWSQQSGRTSTSSLEDLEIPKFRSFAPSSISISPSLVSPSTCFSPSLFLDSPAFVSSSANVLASPTTGALITNVTNQKGINEGDKSNNNNFNLFDFSFHTQSSGVSAPTTTTTTTTTTTTTNSSIFQSQEQQKKNQSEQWSQTETRPNNQAVSYNGREQRKGEDGYNWRKYGQKQVKGSENPRSYYKCTFPNCPTKKKVERSLEGQITEIVYKGSHNHPKPQSTRRSSSSSSTFHSAVYNASLDHNRQASSDQPNSNNSFHQSDSFGMQQEDNTTSDSVGDDEFEQGSSIVSRDEEDCGSEPEAKRWKGDNETNGGNGGGSKTVREPRIVVQTTSDIDILDDGYRWRKYGQKVVKGNPNPRSYYKCTTIGCPVRKHVERASHDMRAVITTYEGKHNHDVPAARGSGYATNRAPQDSSSVPIRPAAIAGHSNYTTSSQAPYTLQMLHNNNTNTGPFGYAMNNNNNNSNLQTQQNFVGGGFSRAKEEPNEETSFFDSFMP"),
+    "HSP70": ("HSP70_AT3G12580_Abiotic_Chaperone", "MAGKGEGPAIGIDLGTTYSCVGVWQHDRVEIIANDQGNRTTPSYVAFTDSERLIGDAAKNQVAMNPTNTVFDAKRLIGRRYSDPSVQADKSHWPFKVVSGPGEKPMIVVNHKGEEKQFSAEEISSMVLIKMREIAEAFLGSPVKNAVVTVPAYFNDSQRQATKDAGVISGLNVMRIINEPTAAAIAYGLDKKASSVGEKNVLIFDLGGGTFDVSLLTIEEGIFEVKATAGDTHLGGEDFDNRMVNHFVQEFKRKNKKDITGNPRALRRLRTACERAKRTLSSTAQTTIEIDSLFEGIDFYTTITRARFEELNMDLFRKCMEPVEKCLRDAKMDKSSVHDVVLVGGSTRIPKVQQLLQDFFNGKELCKSINPDEAVAYGAAVQAAILSGEGNEKVQDLLLLDVTPLSLGLETAGGVMTVLIPRNTTIPTKKEQIFSTYSDNQPGVLIQVYEGERARTKDNNLLGKFELSGIPPAPRGVPQITVCFDIDANGILNVSAEDKTTGQKNKITITNDKGRLSKEEIEKMVQEAEKYKAEDEEHKKKVDAKNALENYAYNMRNTIKDEKIASKLDAADKKKIEDAIDQAIEWLDGNQLAEADEFEDKMKELESLCNPIIARMYQGAGPDMGGAGGMDDDTPAGGSGGAGPKIEEVD"),
+    "SOS1": ("SOS1_AT2G01980_Abiotic_Salinity_Exchanger", "MTTVIDATMAYRFLEEATDSSSSSSSSKLESSPVDAVLFVGMSLVLGIASRHLLRGTRVPYTVALLVIGIALGSLEYGAKHNLGKIGHGIRIWNEIDPELLLAVFLPALLFESSFSMEVHQIKRCLGQMVLLAVPGVLISTACLGSLVKVTFPYEWDWKTSLLLGGLLSATDPVAVVALLKELGASKKLSTIIEGESLMNDGTAIVVFQLFLKMAMGQNSDWSSIIKFLLKVALGAVGIGLAFGIASVIWLKFIFNDTVIEITLTIAVSYFAYYTAQEWAGASGVLTVMTLGMFYAAFARTAFKGDSQKSLHHFWEMVAYIANTLIFILSGVVIAEGILDSDKIAYQGNSWRFLFLLYVYIQLSRVVVVGVLYPLLCRFGYGLDWKESIILVWSGLRGAVALALSLSVKQSSGNSHISKETGTLFLFFTGGIVFLTLIVNGSTTQFVLRLLRMDILPAPKKRILEYTKYEMLNKALRAFQDLGDDEELGPADWPTVESYISSLKGSEGELVHHPHNGSKIGSLDPKSLKDIRMRFLNGVQATYWEMLDEGRISEVTANILMQSVDEALDQVSTTLCDWRGLKPHVNFPNYYNFLHSKVVPRKLVTYFAVERLESACYISAAFLRAHTIARQQLYDFLGESNIGSIVINESEKEGEEAKKFLEKVRSSFPQVLRVVKTKQVTYSVLNHLLGYIENLEKVGLLEEKEIAHLHDAVQTGLKKLLRNPPIVKLPKLSDMITSHPLSVALPPAFCEPLKHSKKEPMKLRGVTLYKEGSKPTGVWLIFDGIVKWKSKILSNNHSLHPTFSHGSTLGLYEVLTGKPYLCDLITDSMVLCFFIDSEKILSLQSDSTIDDFLWQESALVLLKLLRPQIFESVAMQELRALVSTESSKLTTYVTGESIEIDCNSIGLLLEGFVKPVGIKEELISSPAALSPSNGNQSFHNSSEASGIMRVSFSQQATQYIVETRARAIIFNIGAFGADRTLHRRPSSLTPPRSSSSDQLQRSFRKEHRGLMSWPENIYAKQQQEINKTTLSLSERAMQLSIFGSMVNVYRRSVSFGGIYNNKLQDNLLYKKLPLNPAQGLVSAKSESSIVTKKQLETRKHACQLPLKGESSTRQNTMVESSDEEDEDEGIVVRIDSPSKIVFRNDL"),
+    "RBOHD": ("RBOHD_AT5G47910_ROS_Oxidative_Burst", "MKMRRGNSSNDHELGILRGANSDTNSDTESIASDRGAFSGPLGRPKRASKKNARFADDLPKRSNSVAGGRGDDDEYVEITLDIRDDSVAVHSVQQAAGGGGHLEDPELALLTKKTLESSLNNTTSLSFFRSTSSRIKNASRELRRVFSRRPSPAVRRFDRTSSAAIHALKGLKFIATKTAAWPAVDQRFDKLSADSNGLLLSAKFWECLGMNKESKDFADQLFRALARRNNVSGDAITKEQLRIFWEQISDESFDAKLQVFFDMVDKDEDGRVTEEEVAEIISLSASANKLSNIQKQAKEYAALIMEELDPDNAGFIMIENLEMLLLQAPNQSVRMGDSRILSQMLSQKLRPAKESNPLVRWSEKIKYFILDNWQRLWIMMLWLGICGGLFTYKFIQYKNKAAYGVMGYCVCVAKGGAETLKFNMALILLPVCRNTITWLRNKTKLGTVVPFDDSLNFHKVIASGIVVGVLLHAGAHLTCDFPRLIAADEDTYEPMEKYFGDQPTSYWWFVKGVEGWTGIVMVVLMAIAFTLATPWFRRNKLNLPNFLKKLTGFNAFWYTHHLFIIVYALLIVHGIKLYLTKIWYQKTTWMYLAVPILLYASERLLRAFRSSIKPVKMIKVAVYPGNVLSLHMTKPQGFKYKSGQFMLVNCRAVSPFEWHPFSITSAPGDDYLSVHIRTLGDWTRKLRTVFSEVCKPPTAGKSGLLRADGGDGNLPFPKVLIDGPYGAPAQDYKKYDVVLLVGLGIGATPMISILKDIINNMKGPDRDSDIENNNSNNNSKGFKTRKAYFYWVTREQGSFEWFKGIMDEISELDEEGIIELHNYCTSVYEEGDARVALIAMLQSLQHAKNGVDVVSGTRVKSHFAKPNWRQVYKKIAVQHPGKRIGVFYCGMPGMIKELKNLALDFSRKTTTKFDFHKENF"),
+    "PR1": ("PR1_AT2G14610_Biotic_Apoplastic_PRProtein", "MNFTGYSRFLIVFVALVGALVLPSKAQDSPQDYLRVHNQARGAVGVGPMQWDERVAAYARSYAEQLRGNCRLIHSGGPYGENLAWGSGDLSGVSAVNMWVSEKANYNYAANTCNGVCGHYTQVVWRKSVRLGCAKVRCNNGGTIISCNYDPRGNYVNEKPY"),
+    "RPS8A": ("RPS8A_AT5G20290_Basal_Housekeeping_Control", "MGISRDSIHKRRATGGKQKQWRKKRKYEMGRQPANTKLSSNKTVRRIRVRGGNVKWRALRLDTGNYSWGSEATTRKTRVLDVVYNASNNELVRTKTLVKSAIVQVDAAPFKQWYLSHYGVELGRKKKSASSTKKDGEEGEEAAVAAPEEVKKSNHLLRKIASRQEGRSLDSHIEDQFASGRLLACISSRPGQCGRADGYILEGKELEFYMKKIQKKKGKGAA"),
+}
+_ACCESSION_ALIASES = {
+    "FLS2": "FLS2", "AT5G46330": "FLS2", "Q9FL28": "FLS2",
+    "DREB1A": "DREB1A", "AT4G25480": "DREB1A", "Q9M0L0": "DREB1A", "CBF3": "DREB1A",
+    "MPK6": "MPK6", "AT2G43790": "MPK6", "Q39026": "MPK6",
+    "RPM1": "RPM1", "AT3G07040": "RPM1", "Q39214": "RPM1",
+    "WRKY33": "WRKY33", "AT2G38470": "WRKY33", "Q8S8P5": "WRKY33",
+    "HSP70": "HSP70", "AT3G12580": "HSP70", "Q9LHA8": "HSP70",
+    "SOS1": "SOS1", "AT2G01980": "SOS1", "Q9LKW9": "SOS1",
+    "RBOHD": "RBOHD", "AT5G47910": "RBOHD", "Q9FIJ0": "RBOHD",
+    "PR1": "PR1", "AT2G14610": "PR1", "P33154": "PR1",
+    "RPS8A": "RPS8A", "AT5G20290": "RPS8A", "Q93VG5": "RPS8A",
+}
 
 
-def post_json(url: str, payload: dict, timeout: int = 300) -> dict:
-    data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+@app.post("/api/fetch-accessions", tags=["Prediction"], summary="Resolve TAIR, UniProtKB, or NCBI protein accessions to FASTA")
+def fetch_accessions_endpoint(req: FetchAccessionsRequest):
+    import urllib.request, urllib.parse
+    raw_ids = [re.sub(r"[^A-Za-z0-9_.-]", "", x.strip()) for x in (req.accessions or []) if x and x.strip()]
+    raw_ids = list(dict.fromkeys([x for x in raw_ids if len(x) >= 2]))[:50]
+    if not raw_ids:
+        raise HTTPException(400, "Please provide at least one UniProt, TAIR, or NCBI protein accession ID.")
 
+    fasta_chunks, resolved, not_found = [], [], []
+    for acc in raw_ids:
+        up = acc.upper().split(".")[0]
+        if up in _ACCESSION_ALIASES:
+            hdr, seq = _CURATED_BENCHMARK_FASTAS[_ACCESSION_ALIASES[up]]
+            fasta_chunks.append(f">{hdr}\n{seq}")
+            resolved.append({"id": acc, "header": hdr, "length": len(seq), "source": "PhytoGuardDL Curated Cache"})
+            continue
 
-def write_tsv(results: list, out_path: str) -> None:
-    cols = [
-        "name", "length", "prediction", "biological_axis", "confidence",
-        "ensemble_score", "threshold", "phase2_class", "subcellular_localization",
-        "phytohormone_pathway", "go_terms", "kegg_pathways", "pfam_domains",
-    ]
-    with open(out_path, "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f, delimiter="\\t")
-        w.writerow(cols)
-        for r in results:
-            p2 = r.get("phase2") or {}
-            w.writerow([
-                r.get("name", "query"), r.get("length", 0), r.get("prediction", "N/A"),
-                r.get("biological_axis", p2.get("biological_axis", "Basal")),
-                r.get("confidence", "N/A"), r.get("ensemble_score", 0.0),
-                r.get("threshold", 0.3731), p2.get("phase2_class", "N/A"),
-                p2.get("subcellular_localization", "N/A"),
-                p2.get("phytohormone_pathway", "N/A"),
-                "; ".join(p2.get("go_terms", [])),
-                "; ".join(p2.get("kegg_pathways", [])),
-                "; ".join(p2.get("pfam_domains", [])),
+        fetched_txt = None
+        src_name = None
+        q_acc = urllib.parse.quote(acc)
+        q_base = urllib.parse.quote(up)
+        candidate_urls = []
+        # 1. TAIR AGI locus (e.g., AT4G33430, AT1G01010.1) -> live UniProtKB Arabidopsis search
+        if re.match(r"^AT[1-5MC]G\d{5}$", up):
+            candidate_urls.extend([
+                (f"https://rest.uniprot.org/uniprotkb/search?query=gene_orf:{q_base}+AND+organism_id:3702+AND+reviewed:true&format=fasta&size=1", "UniProtKB / TAIR (Reviewed)"),
+                (f"https://rest.uniprot.org/uniprotkb/search?query={q_base}+AND+organism_id:3702&format=fasta&size=1", "UniProtKB / TAIR"),
+            ])
+        # 2. Direct UniProtKB accession (e.g., Q94F62, P04776, A0A1234567)
+        if re.match(r"^[OPQ][0-9][A-Z0-9]{3}[0-9]$|^[A-NR-Z][0-9]([A-Z][A-Z0-9]{2}[0-9]){1,2}$", up):
+            candidate_urls.append((f"https://rest.uniprot.org/uniprotkb/{q_base}.fasta", "UniProtKB"))
+        # 3. NCBI RefSeq / GenBank mRNA or Nucleotide CDS (NM_, XM_, NC_)
+        if re.match(r"^(NM|XM|NR|XR|NC)_", up):
+            candidate_urls.append((f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&id={q_acc}&rettype=fasta&retmode=text", "NCBI Nucleotide"))
+        # 4. NCBI Protein (NP_, XP_, WP_, CAA..., KAF...)
+        candidate_urls.append((f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=protein&id={q_acc}&rettype=fasta&retmode=text", "NCBI Protein"))
+        # 5. Live Plant Gene Symbol search in UniProtKB (Viridiplantae taxonomy_id:33090)
+        if not re.match(r"^AT[1-5MC]G\d{5}$", up):
+            candidate_urls.extend([
+                (f"https://rest.uniprot.org/uniprotkb/search?query=gene_exact:{q_acc}+AND+taxonomy_id:33090+AND+reviewed:true&format=fasta&size=1", "UniProtKB Viridiplantae (Reviewed)"),
+                (f"https://rest.uniprot.org/uniprotkb/search?query=gene_exact:{q_acc}+AND+taxonomy_id:33090&format=fasta&size=1", "UniProtKB Viridiplantae"),
             ])
 
+        for url, label in candidate_urls:
+            try:
+                rq = urllib.request.Request(url, headers={"User-Agent": "PhytoGuardDL/2.0 (https://phytoguarddl.cdfd.org.in)"})
+                with urllib.request.urlopen(rq, timeout=7) as resp:
+                    body = resp.read().decode("utf-8", errors="ignore").strip()
+                    if body.startswith(">") and len(body.splitlines()) >= 2:
+                        fetched_txt = body
+                        src_name = label
+                        break
+            except Exception:
+                continue
 
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description="PhytoGuardDL REST API Python Client")
-    ap.add_argument("--url", default=DEFAULT_URL, help=f"Base server URL (default: {DEFAULT_URL})")
-    ap.add_argument("--health", action="store_true", help="Check server health status")
-    ap.add_argument("--sequence", help="Single protein amino acid sequence")
-    ap.add_argument("--name", default="query", help="Protein identifier")
-    ap.add_argument("--fasta", help="Path to multi-FASTA file")
-    ap.add_argument("--job", help="Retrieve a bookmarked batch Job ID")
-    ap.add_argument("--out", help="Optional output TSV path")
-    args = ap.parse_args()
-    base = args.url.rstrip("/")
+        if fetched_txt:
+            recs = parse_fasta_text(fetched_txt)
+            if recs:
+                hdr, seq = recs[0]
+                fasta_chunks.append(f">{hdr}\n{seq}")
+                resolved.append({"id": acc, "header": hdr, "length": len(seq), "source": src_name})
+                continue
+        not_found.append(acc)
 
-    if args.health:
-        print(json.dumps(get_json(f"{base}/health"), indent=2))
-    elif args.job:
-        res = get_json(f"{base}/api/job/{args.job}")
-        print(f"Job {args.job} | Status: {res.get('status', 'finished')} | Total: {res.get('total', len(res.get('results', [])))}")
-        if args.out and res.get("results"):
-            write_tsv(res["results"], args.out)
-            print(f"Saved parsed output to {args.out}")
-    elif args.sequence:
-        res = post_json(f"{base}/api/predict", {"sequence": args.sequence, "name": args.name})
-        p2 = res.get("phase2") or {}
-        print(f"Name: {res.get('name')} ({res.get('length')} aa)")
-        print(f"Prediction: {res.get('prediction')} | Axis: {res.get('biological_axis')} | Score: {res.get('ensemble_score')}")
-        print(f"Functional Class: {p2.get('phase2_class')} | Localization: {p2.get('subcellular_localization')}")
-        if args.out:
-            write_tsv([res], args.out)
-            print(f"Saved parsed output to {args.out}")
-    elif args.fasta:
-        with open(args.fasta, "r", encoding="utf-8") as f:
-            fasta_txt = f.read()
-        res = post_json(f"{base}/api/batch", {"fasta": fasta_txt})
-        print(f"Total: {res['total']} | Stress/Defense: {res['defense']} | Basal: {res['non_defense']}")
-        print(f"Job ID: {res.get('job_id')} | Bookmark: {base}/?job={res.get('job_id')}")
-        if args.out and res.get("results"):
-            write_tsv(res["results"], args.out)
-            print(f"Saved parsed output to {args.out}")
-    else:
-        ap.print_help()
-'''
-    return Response(content=client_code, media_type="text/x-python", headers={"Content-Disposition": "attachment; filename=phytoguarddl_client.py"})
-
-
-@app.get("/api/nar-compliance")
-def nar_compliance_endpoint():
     return {
-        "journal": "Nucleic Acids Research Web Server Issue Guidelines",
-        "compliance_status": "Compliant",
-        "requirements": {
+        "fasta": "\n".join(fasta_chunks),
+        "resolved": resolved,
+        "not_found": not_found,
+    }
+
+
+@app.get("/download/python-client", tags=["Reports & Downloads"], summary="Download standalone Python REST API client")
+def download_python_client():
+    if CLIENT_PY_FILE.exists():
+        return FileResponse(
+            str(CLIENT_PY_FILE),
+            media_type="text/x-python",
+            headers={"Content-Disposition": "attachment; filename=phytoguarddl_client.py"},
+        )
+    raise HTTPException(404, "phytoguarddl_client.py not found")
+
+
+class ReportExportRequest(BaseModel):
+    result: Optional[Dict[str, Any]] = None
+    results: Optional[List[Dict[str, Any]]] = None
+    threshold: Optional[float] = 0.3731
+    filename: Optional[str] = "phytoguarddl_report"
+
+
+@app.post("/api/report/pdf", tags=["Reports & Downloads"], summary="Generate Vector PDF analysis dossier")
+def export_pdf_report_endpoint(req: ReportExportRequest):
+    payload = req.model_dump() if hasattr(req, "model_dump") else req.dict()
+    if not payload.get("result") and not payload.get("results"):
+        raise HTTPException(400, "Provide a single 'result' or cohort 'results' payload.")
+    try:
+        pdf_bytes = generate_pdf_report_bytes(payload)
+    except Exception as exc:
+        raise HTTPException(500, f"PDF generation failed: {exc}")
+    safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", req.filename or "phytoguarddl_report")
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}.pdf"'},
+    )
+
+
+@app.post("/api/report/html", tags=["Reports & Downloads"], summary="Generate standalone printable HTML dossier")
+def export_html_report_endpoint(req: ReportExportRequest):
+    payload = req.model_dump() if hasattr(req, "model_dump") else req.dict()
+    if not payload.get("result") and not payload.get("results"):
+        raise HTTPException(400, "Provide a single 'result' or cohort 'results' payload.")
+    try:
+        html_doc = generate_html_report(payload)
+    except Exception as exc:
+        raise HTTPException(500, f"HTML report generation failed: {exc}")
+    safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", req.filename or "phytoguarddl_report")
+    return Response(
+        content=html_doc,
+        media_type="text/html; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}.html"'},
+    )
+
+
+@app.get("/api/server-info", tags=["Server & Support"], summary="Server capabilities and compliance metadata")
+def server_info_endpoint():
+    return {
+        "server": "PhytoGuardDL Open-Access Plant Stress, Immunity & Crosstalk Web Server",
+        "status": "Active",
+        "live_engine": "Production 5-Model 496-D Stacking Ensemble (t = 0.3731, held-out AUROC = 0.9708)",
+        "offline_benchmark_tier": "ESM-2 (650M) Hybrid (AUROC = 0.9911) & CD-HIT 40% Hybrid (AUROC = 0.8740)",
+        "capabilities": {
             "public_url": "https://phytoguarddl.cdfd.org.in",
             "https_standard_port": 443,
             "cookie_policy": "Zero tracking or third-party cookies set.",
             "privacy_guarantee": "All user-submitted sequences are processed privately and not visible to other users.",
-            "sample_data_buttons": "1-Click Single Example and Multi-Axis 5-Gene Demo Batch + Interactive Help sample links.",
+            "cds_nucleotide_support": "Auto-translates coding DNA/mRNA (Frame +1 or longest 6-frame ORF >= 30 aa) when submitted.",
+            "sample_data_buttons": "1-Click Single Example, Pairwise Comparison (A vs B), and Multi-Axis 5-Gene Demo Batch.",
             "help_and_tutorial": "Full English tutorial with interactive sample output and result interpretation guide.",
-            "job_bookmarking": "Unique Job ID with status reporting and permanent bookmark URL (/?job=pg_job_xxx).",
+            "job_bookmarking": "Async proteome queueing (>1,000 seqs, max 50,000) with progress polling & bookmark URL (/?job=pg_job_xxx).",
             "optional_registration": "No login, guest login, or registration required; email notification is strictly optional.",
-            "open_source_license": "MIT License — free for academic and non-commercial use.",
+            "open_source_license": "MIT License — free and open-source for academic and commercial use.",
             "python_web_service_template": "Prominent home-page link to working Python client at /download/python-client.",
             "container_support": "Standalone Docker/Podman container provided at https://github.com/lgi-cdfd/PhytoGuardDL.",
-            "rich_visualizations": "4 interactive vector SVG figures with live hover tooltips and 600 DPI PNG/JPG/TIFF/SVG export.",
+            "rich_visualizations": "Interactive vector SVG figures with live cutoff updates, 600 DPI exports, and HTML/PDF dossiers.",
         }
     }
 
@@ -1422,11 +1738,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     print("=" * 70)
-    print("PhytoGuardDL Web Portal & REST API Server Two-Phase)")
+    print("PhytoGuardDL Web Portal & OpenAPI REST Server")
     print("=" * 70)
-    print(f"Local Host IP : http://172.16.11.64:{args.port}")
-    print(f"DGX Host IP   : http://172.16.12.140:{args.port}")
-    print(f"API Explorer  : http://0.0.0.0:{args.port}/docs")
+    print(f"Listening on  : http://{args.host}:{args.port}")
+    print(f"OpenAPI Docs  : http://{args.host}:{args.port}/docs")
     print("=" * 70)
 
     uvicorn.run(app, host=args.host, port=args.port)

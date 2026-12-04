@@ -1,0 +1,5 @@
+Model,Accuracy_Pct,Biotic_Sens_Pct,Abiotic_Sens_Pct,Overall_Stress_Sens_Pct,Housekeeping_Spec_Pct,Precision_Pct,F1_Pct,MCC,AUROC,AUPRC,Biotic_Hits_of_50,Abiotic_Hits_of_50,HK_FalsePositives_of_50
+"PhytoGuardDL (Production 496-D, t=0.3731)",99.33,100.0,98.0,99.0,100.0,100.0,99.5,0.9852,0.9972,0.9988,50,49,0
+"PhytoGuardDL (Zero-AT LOSO-AT 496-D, t=0.3731)",86.0,80.0,84.0,82.0,94.0,96.47,88.65,0.723,0.9473,0.9757,40,42,3
+"PhytoGuardDL (Zero-AT LOSO-AT 496-D, t=0.7000)",81.33,68.0,76.0,72.0,100.0,100.0,83.72,0.6794,0.9473,0.9757,34,38,0
+"PRGminer (Phase1 R-gene CNN, p>=0.50)",48.0,40.0,8.0,24.0,96.0,92.31,38.1,0.2491,0.5552,0.7679,20,4,2

@@ -2,7 +2,7 @@
 """
 PhytoGuardDL Automated Python Web Services Client
 =================================================
-Nucleic Acids Research (NAR) Web Server Issue Reference Client
+PhytoGuardDL REST API Reference Client (Python)
 Supports: /health, /api/predict (single), /api/batch (FASTA), /api/job/{id}
 
 Usage:
@@ -14,6 +14,7 @@ Usage:
 import argparse
 import csv
 import json
+import time
 import urllib.request
 
 DEFAULT_URL = "https://phytoguarddl.cdfd.org.in"
@@ -88,8 +89,15 @@ if __name__ == "__main__":
         with open(args.fasta, "r", encoding="utf-8") as f:
             fasta_txt = f.read()
         res = post_json(f"{base}/api/batch", {"fasta": fasta_txt})
+        job_id = res.get("job_id")
+        while res.get("status") == "running" and job_id:
+            print(f"Job {job_id} running: {res.get('processed', 0)}/{res.get('total', '?')} sequences...")
+            time.sleep(2)
+            res = get_json(f"{base}/api/job/{job_id}")
+        if res.get("status") == "failed":
+            raise SystemExit(f"Batch job {job_id} failed: {res.get('error')}")
         print(f"Total: {res['total']} | Stress/Defense: {res['defense']} | Basal: {res['non_defense']}")
-        print(f"Job ID: {res.get('job_id')} | Bookmark: {base}/?job={res.get('job_id')}")
+        print(f"Job ID: {job_id} | Bookmark: {base}/?job={job_id}")
         if args.out and res.get("results"):
             write_tsv(res["results"], args.out)
             print(f"Saved parsed output to {args.out}")

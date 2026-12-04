@@ -1,0 +1,2 @@
+Configuration,Dims,Accuracy,AUROC,AUPRC,MCC,F1,Sensitivity,Specificity,Brier_Score,ECE,Threshold
+"PyTorch Multi-Scale 1D-CNN (k=3,5,7; 496-D)",496,77.05,0.8058,0.7104,0.4597,0.6105,53.96,88.6,0.1607,0.0275,0.5

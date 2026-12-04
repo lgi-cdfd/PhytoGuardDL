@@ -1,0 +1,34 @@
+{
+  "title": "PhytoGuardDL: Two-Phase Deep Learning and Stacking Framework for Plant Stress, Immunity, and Crosstalk Gene Discovery (Code, Model Weights, and Benchmarks)",
+  "upload_type": "software",
+  "description": "Production release package for the PhytoGuardDL Web Server, REST API, Python batch CLI, 496-D feature extraction pipeline, trained 5-model stacking ensemble weights (threshold 0.3731), vector PDF/HTML report builder, 6-frame CDS/mRNA auto-translation engine, and 28 empirical benchmark CSV/JSON tables spanning 369,639 plant proteins across 13 species, CD-HIT 40%-90% homology splits, 150-gene Arabidopsis benchmarking vs. PRGminer v0.2.0, and 6 NCBI GEO stress transcriptomes.",
+  "creators": [
+    {
+      "name": "Eerapagula, Ramesh",
+      "affiliation": "Laboratory of Genome Informatics, Centre for DNA Fingerprinting and Diagnostics (CDFD), Hyderabad 500039, India"
+    },
+    {
+      "name": "Mahato, Ajay Kumar",
+      "affiliation": "Laboratory of Genome Informatics, Centre for DNA Fingerprinting and Diagnostics (CDFD), Hyderabad 500039, India"
+    }
+  ],
+  "keywords": [
+    "plant stress response",
+    "plant immunity",
+    "biotic-abiotic crosstalk",
+    "ensemble stacking",
+    "protein language model",
+    "web server",
+    "Nucleic Acids Research"
+  ],
+  "license": "MIT",
+  "access_right": "open",
+  "version": "1.0.0",
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/lgi-cdfd/PhytoGuardDL",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    }
+  ]
+}

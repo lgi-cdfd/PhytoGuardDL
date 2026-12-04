@@ -1,0 +1,14 @@
+Species,Lineage,Biotic_Only,Abiotic_Only,Crosstalk_Both,Total_Positive,Total_Negative,Total_Sequences
+Amborella trichopoda,Amborellaceae (Basal angiosperm),1100,1832,1393,4325,9849,14174
+Arabidopsis thaliana,Brassicaceae (Eudicot),3041,4586,3496,11123,14655,25778
+Glycine max,Fabaceae (Eudicot),3821,7142,5112,16075,27916,43991
+Hordeum vulgare,Poaceae (Monocot),1631,2598,2100,6329,14294,20623
+Manihot esculenta,Euphorbiaceae (Eudicot),2699,4767,3327,10793,17588,28381
+Musa acuminata,Musaceae (Monocot),2332,4514,3606,10452,14109,24561
+Oryza sativa,Poaceae (Monocot),1694,2809,2230,6733,14059,20792
+Physcomitrium patens,Funariaceae (Bryophyte),982,2285,1046,4313,15503,19816
+Selaginella moellendorffii,Selaginellaceae (Lycophyte),1005,2333,1383,4721,13980,18701
+Solanum lycopersicum,Solanaceae (Eudicot),1568,2801,2148,6517,12068,18585
+Triticum aestivum,Poaceae (Monocot),6033,9624,7642,23299,53042,76341
+Vitis vinifera,Vitaceae (Eudicot),1930,2917,2210,7057,14509,21566
+Zea mays,Poaceae (Monocot),2667,5152,3657,11476,24854,36330

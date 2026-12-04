@@ -9,11 +9,12 @@ COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY webserver /app/webserver
-COPY phytoguarddl_client.py /app/phytoguarddl_client.py
+COPY scripts /app/scripts
+COPY models /app/models
 COPY examples /app/examples
+COPY phytoguarddl_client.py /app/phytoguarddl_client.py
 COPY LICENSE /app/LICENSE
 COPY README.md /app/README.md
-RUN mkdir -p /app/models
 
 EXPOSE 8000
 
