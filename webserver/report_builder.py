@@ -528,7 +528,8 @@ def generate_html_report(payload: Dict[str, Any]) -> str:
       body{font-family:'Plus Jakarta Sans',system-ui,-apple-system,sans-serif;background:#FAF8F8;color:#0F172A;margin:0;padding:24px;line-height:1.6}
       .shell{max-width:1040px;margin:0 auto;background:#fff;border:1px solid #E8DADC;border-radius:14px;overflow:hidden;box-shadow:0 10px 28px rgba(136,19,55,.08)}
       .hdr{background:linear-gradient(135deg,#FFFFFF,#FFF5F6);color:#0F172A;border-bottom:3px solid #881337;padding:24px 32px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px}
-      .hdr h1{margin:0 0 4px 0;font-size:21px;color:#581322}
+      .hdr h1{margin:0 0 4px 0;font-size:21px;color:#581322;font-family:'Fraunces',Georgia,serif}
+      h3{font-family:'Fraunces',Georgia,serif;color:#581322}
       .hdr .sub{font-size:12px;color:#881337;font-family:monospace;font-weight:600}
       .print-btn{background:#881337;color:#fff;border:none;padding:8px 15px;border-radius:7px;font-weight:700;cursor:pointer;font-size:12.5px}
       .body{padding:26px 32px}
@@ -696,4 +697,5 @@ def generate_html_report(payload: Dict[str, Any]) -> str:
       </tbody></table>
       <h3>Submitted Sequence (FASTA)</h3>
       <pre class="fasta">&gt;{_esc(r.get('name','query'))}\n{_esc(r.get('sequence',''))}</pre>
+      <div style="margin-top:20px;padding-top:12px;border-top:1px solid #E8DADC;font-size:11.5px;color:#64748B;">PhytoGuardDL · Research Team: Ramesh Eerapagula (Research Scholar) &amp; Dr. Ajay Kumar Mahato (Staff Scientist &amp; Group Head) · LGI, BRIC-CDFD, Hyderabad · https://phytoguarddl.cdfd.org.in</div>
     </div></div></body></html>"""

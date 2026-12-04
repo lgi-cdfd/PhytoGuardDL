@@ -50,14 +50,12 @@ HTML_FILE = BASE_V2 / "webserver/PhytoGuardDL.html"
 EMAIL_DIR = BASE_V2 / "webserver/email_results"
 CONTACT_DIR = BASE_V2 / "webserver/contact_messages"
 JOBS_DIR = BASE_V2 / "webserver/job_store"
-GUIDE_DIR = BASE_V2 / "webserver/guide_assets"
 SAMPLE_FASTA_FILE = BASE_V2 / "examples/sample_proteins.fasta"
 CLIENT_PY_FILE = BASE_V2 / "phytoguarddl_client.py"
 
 EMAIL_DIR.mkdir(parents=True, exist_ok=True)
 CONTACT_DIR.mkdir(parents=True, exist_ok=True)
 JOBS_DIR.mkdir(parents=True, exist_ok=True)
-GUIDE_DIR.mkdir(parents=True, exist_ok=True)
 
 # Simple in-memory IP rate limiter for email/contact endpoints (max 10 req / 10 min)
 _RATE_BUCKETS: Dict[str, List[float]] = defaultdict(list)
@@ -1047,66 +1045,62 @@ def serve_cdfd_jpeg():
     raise HTTPException(404, "cdfd.jpeg not found")
 
 
-@app.get("/phytoguarddl_logo.gif", include_in_schema=False)
-def serve_logo_gif():
-    p = BASE_V2 / "webserver/phytoguarddl_logo.gif"
-    if p.exists():
-        return FileResponse(str(p), media_type="image/gif", headers={"Cache-Control": "no-store"})
-    raise HTTPException(404, "phytoguarddl_logo.gif not found")
-
-
-@app.get("/phytoguarddl_icon.gif", include_in_schema=False)
-def serve_icon_gif():
-    p = BASE_V2 / "webserver/phytoguarddl_icon.gif"
-    if p.exists():
-        return FileResponse(str(p), media_type="image/gif", headers={"Cache-Control": "no-store"})
-    raise HTTPException(404, "phytoguarddl_icon.gif not found")
-
-
-@app.get("/phytoguarddl_logo_live.html", response_class=HTMLResponse, include_in_schema=False)
-def serve_logo_live():
-    p = BASE_V2 / "webserver/phytoguarddl_logo_live.html"
-    if p.exists():
-        return HTMLResponse(content=p.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
-    raise HTTPException(404, "phytoguarddl_logo_live.html not found")
-
-
 @app.get("/phytoguarddl_story.gif", include_in_schema=False)
 def serve_story_gif():
     p = BASE_V2 / "webserver/phytoguarddl_story.gif"
     if p.exists():
-        return FileResponse(str(p), media_type="image/gif", headers={"Cache-Control": "no-store"})
+        return FileResponse(str(p), media_type="image/gif", headers={"Cache-Control": "public, max-age=3600"})
     raise HTTPException(404, "phytoguarddl_story.gif not found")
 
 
-@app.get("/phytoguarddl_story_live.html", response_class=HTMLResponse, include_in_schema=False)
-def serve_story_live():
-    p = BASE_V2 / "webserver/phytoguarddl_story_live.html"
-    if p.exists():
-        return HTMLResponse(content=p.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
-    raise HTTPException(404, "phytoguarddl_story_live.html not found")
+@app.get("/examples/sample_proteins.fasta", include_in_schema=False)
+def serve_sample_fasta_direct():
+    if SAMPLE_FASTA_FILE.exists():
+        return FileResponse(
+            str(SAMPLE_FASTA_FILE),
+            media_type="text/plain; charset=utf-8",
+            filename="sample_proteins.fasta",
+        )
+    raise HTTPException(404, "sample_proteins.fasta not found")
 
 
-@app.get("/assets/guide/{filename}", include_in_schema=False)
-def serve_guide_asset(filename: str):
-    if not re.match(r"^[A-Za-z0-9_.-]+\.(png|svg|jpg|webp)$", filename):
-        raise HTTPException(400, "Invalid asset filename")
-    p = GUIDE_DIR / filename
-    if p.exists():
-        mt = "image/svg+xml" if filename.endswith(".svg") else "image/png" if filename.endswith(".png") else "image/jpeg"
-        return FileResponse(str(p), media_type=mt, headers={"Cache-Control": "no-store"})
-    raise HTTPException(404, f"Guide asset {filename} not found")
+@app.get("/phytoguarddl_client.py", include_in_schema=False)
+def serve_python_client_direct():
+    if CLIENT_PY_FILE.exists():
+        return FileResponse(
+            str(CLIENT_PY_FILE),
+            media_type="text/x-python; charset=utf-8",
+            filename="phytoguarddl_client.py",
+        )
+    raise HTTPException(404, "phytoguarddl_client.py not found")
 
 
-@app.get("/assets/benchmarks/{filename}", include_in_schema=False)
-def serve_benchmark_asset(filename: str):
-    if not re.match(r"^[A-Za-z0-9_.-]+\.(png|svg|jpg|webp)$", filename):
-        raise HTTPException(400, "Invalid benchmark asset filename")
-    p = BASE_V2 / "webserver/bench_assets" / filename
-    if p.exists():
-        mt = "image/svg+xml" if filename.endswith(".svg") else "image/png" if filename.endswith(".png") else "image/jpeg"
-        return FileResponse(str(p), media_type=mt, headers={"Cache-Control": "no-store"})
-    raise HTTPException(404, f"Benchmark asset {filename} not found")
+@app.get("/robots.txt", include_in_schema=False)
+def serve_robots_txt():
+    body = (
+        "User-agent: *\n"
+        "Allow: /\n"
+        "Disallow: /api/\n"
+        "Disallow: /job/\n"
+        "Sitemap: https://phytoguarddl.cdfd.org.in/sitemap.xml\n"
+    )
+    return Response(content=body, media_type="text/plain; charset=utf-8")
+
+
+@app.get("/sitemap.xml", include_in_schema=False)
+def serve_sitemap_xml():
+    urls = ["/", "/prediction", "/methods", "/validation", "/guide", "/standalone", "/contact"]
+    items = "\n".join(
+        f"  <url><loc>https://phytoguarddl.cdfd.org.in{u}</loc><changefreq>monthly</changefreq></url>"
+        for u in urls
+    )
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        f"{items}\n"
+        "</urlset>\n"
+    )
+    return Response(content=xml, media_type="application/xml; charset=utf-8")
 
 
 @app.get("/favicon.ico", include_in_schema=False)

@@ -3,7 +3,20 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
-<title>PhytoGuardDL · Two-Phase Plant Stress, Immunity & Crosstalk Web Server</title>
+<title>PhytoGuardDL · Two-Phase Plant Stress, Immunity &amp; Crosstalk Web Server</title>
+<meta name="description" content="PhytoGuardDL is a freely accessible two-phase deep learning and 5-model stacking web server for genome-wide discovery of plant biotic defense, abiotic stress, and dual crosstalk genes across land plants."/>
+<meta name="keywords" content="PhytoGuardDL, plant immunity, plant defense, abiotic stress, biotic stress, dual crosstalk, deep learning, stacking ensemble, bioinformatics web server, BRIC-CDFD"/>
+<meta name="author" content="Ramesh Eerapagula, Dr. Ajay Kumar Mahato, Laboratory of Genome Informatics (LGI), BRIC-CDFD"/>
+<link rel="canonical" href="https://phytoguarddl.cdfd.org.in/"/>
+<meta property="og:type" content="website"/>
+<meta property="og:title" content="PhytoGuardDL · Two-Phase Plant Stress, Immunity &amp; Crosstalk Web Server"/>
+<meta property="og:description" content="Predict plant biotic defense, abiotic stress, and dual crosstalk genes from protein or CDS sequences with calibrated 5-model stacking, live UniProt/TAIR/NCBI resolution, and 600 DPI vector figures."/>
+<meta property="og:url" content="https://phytoguarddl.cdfd.org.in/"/>
+<meta property="og:site_name" content="PhytoGuardDL · BRIC-CDFD"/>
+<meta name="twitter:card" content="summary_large_image"/>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"PhytoGuardDL","applicationCategory":"Bioinformatics Web Server","operatingSystem":"Web, Docker, Linux, macOS, Windows","url":"https://phytoguarddl.cdfd.org.in/","codeRepository":"https://github.com/lgi-cdfd/PhytoGuardDL","license":"https://opensource.org/licenses/MIT","author":[{"@type":"Person","name":"Ramesh Eerapagula","affiliation":"BRIC-CDFD"},{"@type":"Person","name":"Dr. Ajay Kumar Mahato","affiliation":"BRIC-CDFD"}]}
+</script>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23881337'/%3E%3Cpath d='M5.5 18.5C5.5 11.2 10.2 5.2 18.5 4.8C18.2 13.0 13.0 18.5 5.5 18.5Z' fill='rgba(255,255,255,0.18)' stroke='%23fff' stroke-width='1.7' stroke-linejoin='round'/%3E%3Cpath d='M5.5 18.5L14.5 9.5M10.2 13.8L9.6 9.8M12.3 11.7L16.0 12.2' stroke='%23fff' stroke-width='1.4' stroke-linecap='round'/%3E%3Ccircle cx='14.7' cy='9.3' r='1.4' fill='%23fff'/%3E%3Ccircle cx='9.6' cy='9.6' r='1.2' fill='%23fff'/%3E%3Ccircle cx='16.2' cy='12.2' r='1.2' fill='%23fff'/%3E%3C/svg%3E"/>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
@@ -402,11 +415,13 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
   .stat-kpi-grid{grid-template-columns:repeat(2,1fr)}
   .nav-ext{display:none}
 }
+.skip-link{position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden}.skip-link:focus{position:fixed;left:12px;top:10px;width:auto;height:auto;z-index:2000;background:#581322;color:#fff;padding:8px 14px;border-radius:8px;font-weight:700;text-decoration:none;box-shadow:0 4px 14px rgba(0,0,0,.25)}
 </style>
 </head>
 <body>
+<a class="skip-link" href="#mainContent">Skip to main content</a>
 
-<nav id="mainNav">
+<nav id="mainNav" aria-label="Primary navigation">
   <div class="nav-inner">
     <div class="nav-left">
       <a href="/" class="nav-brand" onclick="navigateTo('overview');return false;">
@@ -434,7 +449,7 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
     <div class="nav-right">
       <a href="/docs" target="_blank" rel="noopener" class="nav-ext">API Docs ↗</a>
       <a href="https://github.com/lgi-cdfd/PhytoGuardDL" target="_blank" rel="noopener" class="nav-ext">GitHub ↗</a>
-      <button class="nav-burger" onclick="toggleMobileMenu()" aria-label="Menu"><span></span><span></span><span></span></button>
+      <button type="button" class="nav-burger" onclick="toggleMobileMenu()" aria-label="Menu"><span></span><span></span><span></span></button>
     </div>
   </div>
 </nav>
@@ -468,9 +483,9 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
           </div>
 
           <div style="display:flex;flex-wrap:wrap;gap:9px;align-items:center;">
-            <button class="btn btn-primary" onclick="navigateTo('predict')">Open Prediction Workspace →</button>
-            <button class="btn btn-outline" onclick="navigateTo('methods')">Architecture &amp; Methods</button>
-            <button class="btn btn-outline" onclick="navigateTo('guide')">Server Documentation</button>
+            <button type="button" class="btn btn-primary" onclick="navigateTo('predict')">Open Prediction Workspace →</button>
+            <button type="button" class="btn btn-outline" onclick="navigateTo('methods')">Architecture &amp; Methods</button>
+            <button type="button" class="btn btn-outline" onclick="navigateTo('guide')">Server Documentation</button>
             <a href="/download/python-client" download="phytoguarddl_client.py" class="btn btn-outline">Python Client ↓</a>
           </div>
         </div>
@@ -588,15 +603,15 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
           <h2 class="section-head-title">Plant Subcellular Signaling &amp; Receptor Context</h2>
           <p class="section-head-sub">Select any cellular compartment to inspect conserved motif channels and execute live prediction on its canonical reference locus.</p>
         </div>
-        <button class="btn btn-outline btn-sm" onclick="openModal('classGuideModal')">Classification Schema</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="openModal('classGuideModal')">Classification Schema</button>
       </div>
       <div class="cutaway-tabs" id="cutawayTabs">
-        <button class="cutaway-tab active" onclick="selectCellModule('prr', this)">Biotic · Cell-Surface Receptor (FLS2)</button>
-        <button class="cutaway-tab" onclick="selectCellModule('nlr', this)">Biotic · Intracellular NLR (RPM1)</button>
-        <button class="cutaway-tab" onclick="selectCellModule('dreb', this)">Abiotic · Drought/Cold TF (DREB1A)</button>
-        <button class="cutaway-tab" onclick="selectCellModule('sos_hsp', this)">Abiotic · Salt &amp; Heat (SOS1/HSP70)</button>
-        <button class="cutaway-tab" onclick="selectCellModule('crosstalk', this)">Dual · MAPK &amp; WRKY Hub (MPK6)</button>
-        <button class="cutaway-tab" onclick="selectCellModule('pr1', this)">Apoplast · Secreted PR-1 &amp; ROS</button>
+        <button type="button" class="cutaway-tab active" onclick="selectCellModule('prr', this)">Biotic · Cell-Surface Receptor (FLS2)</button>
+        <button type="button" class="cutaway-tab" onclick="selectCellModule('nlr', this)">Biotic · Intracellular NLR (RPM1)</button>
+        <button type="button" class="cutaway-tab" onclick="selectCellModule('dreb', this)">Abiotic · Drought/Cold TF (DREB1A)</button>
+        <button type="button" class="cutaway-tab" onclick="selectCellModule('sos_hsp', this)">Abiotic · Salt &amp; Heat (SOS1/HSP70)</button>
+        <button type="button" class="cutaway-tab" onclick="selectCellModule('crosstalk', this)">Dual · MAPK &amp; WRKY Hub (MPK6)</button>
+        <button type="button" class="cutaway-tab" onclick="selectCellModule('pr1', this)">Apoplast · Secreted PR-1 &amp; ROS</button>
       </div>
       <div class="cutaway-grid">
         <div class="cell-svg-wrap">
@@ -689,12 +704,12 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
     <div class="ws-header">
       <div><h1 class="ws-title">Prediction, Side-by-Side Comparator &amp; Proteome Screening</h1><p class="ws-sub">Analyze single proteins, compare two genes (A vs B), or screen whole proteomes up to 50,000 sequences.</p></div>
       <div style="display:flex;gap:8px;align-items:center;">
-        <button class="btn btn-outline btn-sm" onclick="toggleHistoryDrawer()">Recent Runs (<span id="histCount">0</span>)</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="toggleHistoryDrawer()">Recent Runs (<span id="histCount">0</span>)</button>
       </div>
     </div>
 
     <div id="historyDrawer" class="card" style="display:none;padding:13px 16px;margin-bottom:14px;background:var(--bg);">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><strong style="font-size:.82rem;color:var(--ink-950);">Recent Local Queries</strong><button class="btn btn-outline btn-sm" onclick="clearSessionHistory()">Clear</button></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><strong style="font-size:.82rem;color:var(--ink-950);">Recent Local Queries</strong><button type="button" class="btn btn-outline btn-sm" onclick="clearSessionHistory()">Clear</button></div>
       <div id="historyList" style="display:flex;flex-wrap:wrap;gap:6px;font-size:.78rem;color:var(--ink-500);">No queries recorded.</div>
     </div>
 
@@ -734,7 +749,7 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
           <button type="button" class="method-card" data-method="accession" onclick="setInputMethod('accession', this)"><span class="method-radio"></span><div><div class="method-title">Resolve Accession IDs</div><div class="method-sub">TAIR, UniProtKB, or NCBI IDs</div></div></button>
         </div>
 
-        <div id="methodPanelUpload" style="display:none;margin-bottom:12px;"><div class="upload-dropzone" id="dropZone" onclick="document.getElementById('fastaFileInput').click()" ondragover="dragOver(event)" ondrop="dropFile(event)"><div style="font-weight:700;color:var(--ink-950);margin-bottom:3px;">Drop FASTA file here or click to browse</div><div id="fileInfo" style="font-size:.79rem;color:var(--ink-500);">Supports .fasta, .fa, .faa, .txt up to 50,000 proteins</div><input type="file" id="fastaFileInput" accept=".fasta,.fa,.faa,.txt" style="display:none" onchange="handleFileUpload(event)"/></div></div>
+        <div id="methodPanelUpload" style="display:none;margin-bottom:12px;"><div class="upload-dropzone" id="dropZone" onclick="document.getElementById('fastaFileInput').click()" ondragover="dragOver(event)" ondrop="dropFile(event)"><div style="font-weight:700;color:var(--ink-950);margin-bottom:3px;">Drop FASTA file here or click to browse</div><div id="fileInfo" style="font-size:.79rem;color:var(--ink-500);">Supports .fasta, .fa, .faa, .txt up to 50,000 proteins</div><input type="file" id="fastaFileInput" accept=".fasta,.fa,.faa,.txt" style="display:none" onchange="handleFileUpload(event)" aria-label="fastaFileInput"/></div></div>
 
         <div id="methodPanelAccession" style="display:none;margin-bottom:12px;background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:12px 14px;">
           <label for="accessionInput" style="display:block;font-size:.8rem;font-weight:700;color:var(--ink-950);margin-bottom:6px;">Enter Gene Symbols, TAIR Loci, UniProtKB, or NCBI Protein Accessions:</label>
@@ -755,7 +770,7 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
             <button type="button" class="ex-pill basal" onclick="loadSingleExample('RPS8A')">RPS8A (Basal Control)</button>
           </div>
           <div class="examples-bottom">
-            <select class="preset-select" id="presetDropdown" onchange="if(this.value)loadSingleExample(this.value)">
+            <select class="preset-select" id="presetDropdown" onchange="if(this.value)loadSingleExample(this.value)" aria-label="presetDropdown">
               <option value="">Select a curated benchmark sequence…</option>
               <option value="DEMO5">5-Gene Multi-Axis Reference Set (Biotic + Abiotic + Dual + Basal)</option>
               <option value="FLS2">FLS2 (AT5G46330) — Biotic Flagellin Receptor (1,173 aa)</option>
@@ -791,8 +806,8 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
       <div id="advOptionsPanel" class="adv-options">
         <div class="mode-grid"><button type="button" class="method-card active" data-mode="full" onclick="setRunMode('full', this)"><span class="method-radio"></span><div><div class="method-title">Phase I + Phase II (Recommended)</div><div class="method-sub">Screening, 3-axis classification, domains, GO &amp; KEGG</div></div></button><button type="button" class="method-card" data-mode="phase1" onclick="setRunMode('phase1', this)"><span class="method-radio"></span><div><div class="method-title">Phase I Only (Binary Screen)</div><div class="method-sub">Fast stress/defense probability screening</div></div></button></div>
         <div class="grid-3">
-          <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px 14px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;"><label for="preThreshSlider" style="font-size:.79rem;font-weight:700;color:var(--ink-950);">Decision Threshold</label><span id="preThreshVal" class="pill-tag" style="background:var(--maroon-700);color:#fff;">0.3731 (Balanced)</span></div><input id="preThreshSlider" type="range" min="0.20" max="0.85" step="0.005" value="0.3731" style="width:100%;accent-color:var(--maroon-700);cursor:pointer;" oninput="setPreThreshold(this.value)"/><div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:7px;"><button type="button" class="ex-pill" onclick="setPreThreshold(0.25)">Sensitive (0.25)</button><button type="button" class="ex-pill" onclick="setPreThreshold(0.3731)">Balanced (0.3731)</button><button type="button" class="ex-pill" onclick="setPreThreshold(0.60)">Stringent (0.60)</button><button type="button" class="ex-pill" onclick="setPreThreshold(0.85)">Tier-1 (0.85)</button></div></div>
-          <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px 14px;"><label for="inputTypeSelect" style="display:block;font-size:.79rem;font-weight:700;color:var(--ink-950);margin-bottom:6px;">Sequence Input Validation</label><select id="inputTypeSelect" onchange="setInputTypeMode(this.value)" style="width:100%;padding:8px 10px;border-radius:7px;border:1px solid var(--border-strong);background:#fff;font-size:.8rem;font-weight:600;"><option value="auto">Auto-Detect (Protein or CDS/mRNA 6-Frame ORF)</option><option value="protein">Strict Protein Only (Reject DNA/RNA)</option></select></div>
+          <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px 14px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;"><label for="preThreshSlider" style="font-size:.79rem;font-weight:700;color:var(--ink-950);">Decision Threshold</label><span id="preThreshVal" class="pill-tag" style="background:var(--maroon-700);color:#fff;">0.3731 (Balanced)</span></div><input id="preThreshSlider" type="range" min="0.20" max="0.85" step="0.005" value="0.3731" style="width:100%;accent-color:var(--maroon-700);cursor:pointer;" oninput="setPreThreshold(this.value)" aria-label="preThreshSlider"/><div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:7px;"><button type="button" class="ex-pill" onclick="setPreThreshold(0.25)">Sensitive (0.25)</button><button type="button" class="ex-pill" onclick="setPreThreshold(0.3731)">Balanced (0.3731)</button><button type="button" class="ex-pill" onclick="setPreThreshold(0.60)">Stringent (0.60)</button><button type="button" class="ex-pill" onclick="setPreThreshold(0.85)">Tier-1 (0.85)</button></div></div>
+          <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px 14px;"><label for="inputTypeSelect" style="display:block;font-size:.79rem;font-weight:700;color:var(--ink-950);margin-bottom:6px;">Sequence Input Validation</label><select id="inputTypeSelect" onchange="setInputTypeMode(this.value)" style="width:100%;padding:8px 10px;border-radius:7px;border:1px solid var(--border-strong);background:#fff;font-size:.8rem;font-weight:600;" aria-label="inputTypeSelect"><option value="auto">Auto-Detect (Protein or CDS/mRNA 6-Frame ORF)</option><option value="protein">Strict Protein Only (Reject DNA/RNA)</option></select></div>
           <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px 14px;"><label for="emailOptional" style="display:block;font-size:.79rem;font-weight:700;color:var(--ink-950);margin-bottom:6px;">Optional Email Notification (33-Col CSV)</label><input id="emailOptional" type="email" placeholder="researcher@institution.edu (optional)" style="width:100%;padding:8px 11px;border-radius:7px;border:1px solid var(--border-strong);font-size:.81rem;"/></div>
         </div>
       </div>
@@ -1280,7 +1295,7 @@ docker run -p 8000:8000 phytoguarddl</pre>
           <p style="font-size:.81rem;color:var(--ink-500);margin-bottom:14px;">Direct inquiries are logged and acknowledged via confirmation email.</p>
           <div class="grid-2" style="gap:10px;margin-bottom:10px;"><input id="cFirst" required placeholder="First Name *" style="padding:9px 11px;border-radius:7px;border:1px solid var(--border-strong);font-size:.84rem;"/><input id="cLast" placeholder="Last Name" style="padding:9px 11px;border-radius:7px;border:1px solid var(--border-strong);font-size:.84rem;"/></div>
           <div class="grid-2" style="gap:10px;margin-bottom:10px;"><input id="cEmail" type="email" required placeholder="Email *" style="padding:9px 11px;border-radius:7px;border:1px solid var(--border-strong);font-size:.84rem;"/><input id="cInst" placeholder="Institution / University" style="padding:9px 11px;border-radius:7px;border:1px solid var(--border-strong);font-size:.84rem;"/></div>
-          <select id="cSubj" style="width:100%;padding:9px 11px;border-radius:7px;border:1px solid var(--border-strong);margin-bottom:10px;background:#fff;cursor:pointer;font-size:.84rem;"><option value="General enquiry">General enquiry</option><option value="Bug report">Bug report</option><option value="Collaboration request">Collaboration request</option><option value="API access request">API access request</option><option value="Standalone installation help">Standalone installation help</option><option value="Citation / publication">Citation / publication</option></select>
+          <select id="cSubj" style="width:100%;padding:9px 11px;border-radius:7px;border:1px solid var(--border-strong);margin-bottom:10px;background:#fff;cursor:pointer;font-size:.84rem;" aria-label="cSubj"><option value="General enquiry">General enquiry</option><option value="Bug report">Bug report</option><option value="Collaboration request">Collaboration request</option><option value="API access request">API access request</option><option value="Standalone installation help">Standalone installation help</option><option value="Citation / publication">Citation / publication</option></select>
           <textarea id="cMsg" required placeholder="Your message *" style="width:100%;min-height:135px;padding:10px 11px;border-radius:7px;border:1px solid var(--border-strong);margin-bottom:10px;font-size:.84rem;resize:vertical;"></textarea>
           <div id="contactErr" style="display:none;margin-bottom:10px;padding:8px 11px;border-radius:7px;background:var(--rose-soft);color:var(--rose-600);font-size:.8rem;font-weight:600;"></div>
         </div>
@@ -1329,10 +1344,10 @@ docker run -p 8000:8000 phytoguarddl</pre>
 </footer>
 
 <div class="toast" id="toast"></div>
-<div class="modal-overlay" id="privacyModal"><div class="modal-box" style="max-width:640px;"><div class="modal-head"><strong>Privacy, Zero-Cookie &amp; Data Retention Policy</strong><button class="btn btn-outline btn-sm" onclick="closeModal('privacyModal')">✕ Close</button></div><div style="padding:20px 24px;font-size:.85rem;color:var(--ink-700);line-height:1.68;"><p style="margin-bottom:10px;"><strong>Zero Tracking Cookies:</strong> PhytoGuardDL sets no advertising, analytics, or third-party tracking cookies and requires no login or registration.</p><p style="margin-bottom:10px;"><strong>Sequence Privacy:</strong> Submitted FASTA sequences are processed privately on the server and are never exposed to other users or added to training datasets.</p><p><strong>Job Expiration:</strong> Bookmarkable batch job results (<code>/?job=pg_job_...</code>) are automatically purged after 7 days.</p></div></div></div>
-<div class="modal-overlay" id="classGuideModal"><div class="modal-box" style="max-width:840px;"><div class="modal-head"><strong>Biological Axis Classification Schema</strong><button class="btn btn-outline btn-sm" onclick="closeModal('classGuideModal')">✕ Close</button></div><div style="padding:20px 24px;display:grid;gap:10px;font-size:.85rem;"><div style="padding:11px 13px;border-radius:8px;background:var(--maroon-soft);border-left:4px solid var(--maroon-700);"><strong>Biotic Defense:</strong> PRR/RLKs (FLS2), intracellular NLRs (RPM1), secreted PR-1 effectors, and SA/JA/ET defense pathways.</div><div style="padding:11px 13px;border-radius:8px;background:var(--sky-soft);border-left:4px solid var(--sky-600);"><strong>Abiotic Stress:</strong> AP2/DREB drought/cold regulators (DREB1A), HSP70 chaperones, SOS1 antiporters, and LEA proteins.</div><div style="padding:11px 13px;border-radius:8px;background:var(--violet-soft);border-left:4px solid var(--violet-600);"><strong>Dual Crosstalk:</strong> Convergent biotic–abiotic regulators (MPK6, WRKY33, RBOHD).</div><div style="padding:11px 13px;border-radius:8px;background:#F1F5F9;border-left:4px solid #64748B;"><strong>Basal Housekeeping:</strong> Structural and constitutive proteins scoring below active threshold (t = 0.3731).</div></div></div></div>
-<div class="modal-overlay" id="detailModal"><div class="modal-box"><div class="modal-head"><button class="btn btn-outline btn-sm" onclick="closeModal('detailModal')">← Back</button><strong id="modalTitle">Sequence Analysis</strong><button class="btn btn-outline btn-sm" onclick="closeModal('detailModal')">✕ Close</button></div><div id="modalBody" style="padding:20px 24px;"></div></div></div>
-<div class="modal-overlay" id="figModal"><div class="modal-box"><div class="modal-head"><strong>Publication Figure Export (600 DPI PNG/JPG &amp; Vector SVG)</strong><button class="btn btn-outline btn-sm" onclick="closeModal('figModal')">✕ Close</button></div><div style="padding:18px 22px;"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;background:var(--bg);border:1px solid var(--border);padding:10px 14px;border-radius:8px;margin-bottom:12px;"><span style="font-size:.8rem;font-weight:700;color:var(--ink-950);">3600 × 2400 px (600 DPI) Raster or Scalable Vector SVG</span><div style="display:flex;gap:8px;"><button class="btn btn-primary btn-sm" onclick="downloadActiveFigure('png')">PNG (600 DPI)</button><button class="btn btn-slate btn-sm" onclick="downloadActiveFigure('jpg')">JPG (600 DPI)</button><button class="btn btn-outline btn-sm" onclick="downloadActiveFigure('svg')">SVG (Vector)</button></div></div><div class="res-tabs" style="margin-bottom:12px;"><button class="fig-tab res-tab active" onclick="switchFigTab('fig1', this)">Fig 1: Consensus</button><button class="fig-tab res-tab" onclick="switchFigTab('fig2', this)">Fig 2: Domain Architecture</button><button class="fig-tab res-tab" onclick="switchFigTab('fig3', this)">Fig 3: Hydropathy &amp; Charge</button><button class="fig-tab res-tab" onclick="switchFigTab('fig4', this)">Fig 4: Uversky Phase Plot</button><button class="fig-tab res-tab" onclick="switchFigTab('fig5', this)">Fig 5: Counterfactual ΔP</button></div><div id="pubSvgStage" style="border:1px solid var(--border);border-radius:8px;background:#fff;overflow:hidden;"></div></div></div></div>
+<div class="modal-overlay" id="privacyModal"><div class="modal-box" style="max-width:640px;"><div class="modal-head"><strong>Privacy, Zero-Cookie &amp; Data Retention Policy</strong><button type="button" class="btn btn-outline btn-sm" onclick="closeModal('privacyModal')">✕ Close</button></div><div style="padding:20px 24px;font-size:.85rem;color:var(--ink-700);line-height:1.68;"><p style="margin-bottom:10px;"><strong>Zero Tracking Cookies:</strong> PhytoGuardDL sets no advertising, analytics, or third-party tracking cookies and requires no login or registration.</p><p style="margin-bottom:10px;"><strong>Sequence Privacy:</strong> Submitted FASTA sequences are processed privately on the server and are never exposed to other users or added to training datasets.</p><p><strong>Job Expiration:</strong> Bookmarkable batch job results (<code>/?job=pg_job_...</code>) are automatically purged after 7 days.</p></div></div></div>
+<div class="modal-overlay" id="classGuideModal"><div class="modal-box" style="max-width:840px;"><div class="modal-head"><strong>Biological Axis Classification Schema</strong><button type="button" class="btn btn-outline btn-sm" onclick="closeModal('classGuideModal')">✕ Close</button></div><div style="padding:20px 24px;display:grid;gap:10px;font-size:.85rem;"><div style="padding:11px 13px;border-radius:8px;background:var(--maroon-soft);border-left:4px solid var(--maroon-700);"><strong>Biotic Defense:</strong> PRR/RLKs (FLS2), intracellular NLRs (RPM1), secreted PR-1 effectors, and SA/JA/ET defense pathways.</div><div style="padding:11px 13px;border-radius:8px;background:var(--sky-soft);border-left:4px solid var(--sky-600);"><strong>Abiotic Stress:</strong> AP2/DREB drought/cold regulators (DREB1A), HSP70 chaperones, SOS1 antiporters, and LEA proteins.</div><div style="padding:11px 13px;border-radius:8px;background:var(--violet-soft);border-left:4px solid var(--violet-600);"><strong>Dual Crosstalk:</strong> Convergent biotic–abiotic regulators (MPK6, WRKY33, RBOHD).</div><div style="padding:11px 13px;border-radius:8px;background:#F1F5F9;border-left:4px solid #64748B;"><strong>Basal Housekeeping:</strong> Structural and constitutive proteins scoring below active threshold (t = 0.3731).</div></div></div></div>
+<div class="modal-overlay" id="detailModal"><div class="modal-box"><div class="modal-head"><button type="button" class="btn btn-outline btn-sm" onclick="closeModal('detailModal')">← Back</button><strong id="modalTitle">Sequence Analysis</strong><button type="button" class="btn btn-outline btn-sm" onclick="closeModal('detailModal')">✕ Close</button></div><div id="modalBody" style="padding:20px 24px;"></div></div></div>
+<div class="modal-overlay" id="figModal"><div class="modal-box"><div class="modal-head"><strong>Publication Figure Export (600 DPI PNG/JPG &amp; Vector SVG)</strong><button type="button" class="btn btn-outline btn-sm" onclick="closeModal('figModal')">✕ Close</button></div><div style="padding:18px 22px;"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;background:var(--bg);border:1px solid var(--border);padding:10px 14px;border-radius:8px;margin-bottom:12px;"><span style="font-size:.8rem;font-weight:700;color:var(--ink-950);">3600 × 2400 px (600 DPI) Raster or Scalable Vector SVG</span><div style="display:flex;gap:8px;"><button type="button" class="btn btn-primary btn-sm" onclick="downloadActiveFigure('png')">PNG (600 DPI)</button><button type="button" class="btn btn-slate btn-sm" onclick="downloadActiveFigure('jpg')">JPG (600 DPI)</button><button type="button" class="btn btn-outline btn-sm" onclick="downloadActiveFigure('svg')">SVG (Vector)</button></div></div><div class="res-tabs" style="margin-bottom:12px;"><button type="button" class="fig-tab res-tab active" onclick="switchFigTab('fig1', this)">Fig 1: Consensus</button><button type="button" class="fig-tab res-tab" onclick="switchFigTab('fig2', this)">Fig 2: Domain Architecture</button><button type="button" class="fig-tab res-tab" onclick="switchFigTab('fig3', this)">Fig 3: Hydropathy &amp; Charge</button><button type="button" class="fig-tab res-tab" onclick="switchFigTab('fig4', this)">Fig 4: Uversky Phase Plot</button><button type="button" class="fig-tab res-tab" onclick="switchFigTab('fig5', this)">Fig 5: Counterfactual ΔP</button></div><div id="pubSvgStage" style="border:1px solid var(--border);border-radius:8px;background:#fff;overflow:hidden;"></div></div></div></div>
 
 <script>
 const DEMO={
@@ -1472,7 +1487,7 @@ function renderComparatorResults(rA, rB, area){
   area.innerHTML=`<div class="card" style="padding:22px 24px;border-top:4px solid var(--maroon-700);">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:14px;">
       <div><h2 style="font-family:var(--ff-serif);font-size:1.36rem;font-weight:700;color:var(--ink-950);">Pairwise Protein Comparison (A vs B)</h2><div style="font-size:.81rem;color:var(--ink-500);">${escHtml(rA.name)} (${(rA.ensemble_score||0).toFixed(4)}) vs ${escHtml(rB.name)} (${(rB.ensemble_score||0).toFixed(4)})</div></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-outline btn-sm" onclick="inspectSingleFromCmp(0)">Open A Deep Studio →</button><button class="btn btn-outline btn-sm" onclick="inspectSingleFromCmp(1)">Open B Deep Studio →</button></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn btn-outline btn-sm" onclick="inspectSingleFromCmp(0)">Open A Deep Studio →</button><button type="button" class="btn btn-outline btn-sm" onclick="inspectSingleFromCmp(1)">Open B Deep Studio →</button></div>
     </div>
     <div class="grid-2" style="margin-bottom:14px;">
       <div class="chart-card"><div class="chart-head"><span class="chart-title">Overlaid 5-Model Consensus Radar</span><div class="chart-actions">${saveButtonsHtml('cmpRadarStage','pairwise_radar')}</div></div><div id="cmpRadarStage">${overlayRadar}</div></div>
@@ -1493,7 +1508,7 @@ function selectCellModule(key,btn){
   const m=CELL_MODULES[key];if(!m)return;
   document.querySelectorAll('#cutawayTabs .cutaway-tab').forEach(t=>t.classList.remove('active'));if(btn)btn.classList.add('active');
   document.querySelectorAll('.cell-node').forEach(n=>n.classList.remove('active'));document.getElementById('cnode-'+key)?.classList.add('active');
-  document.getElementById('cellDetailBox').innerHTML=`<div><span class="pill-tag" style="background:${m.bg};color:${m.col};border:1px solid ${m.col}33;margin-bottom:7px;">${m.axis}</span><h3 style="font-family:var(--ff-serif);font-size:1.12rem;font-weight:700;color:var(--ink-950);margin-bottom:5px;">${m.title}</h3><p style="font-size:.84rem;color:var(--ink-700);line-height:1.58;margin-bottom:10px;">${m.desc}</p><div style="font-size:.78rem;color:var(--ink-700);display:grid;gap:4px;"><div><strong>Compartment:</strong> ${m.loc}</div><div><strong>Hormone Pathway:</strong> ${m.hormone}</div><div><strong>Domains:</strong><div>${m.domains.map(([d,c])=>`<span class="dom-chip" style="background:${c}">${d}</span>`).join('')}</div></div></div></div><div style="padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><span style="font-family:var(--ff-mono);font-size:.75rem;color:var(--ink-500);">Reference locus: <strong>${m.ex}</strong></span><button class="btn btn-primary btn-sm" onclick="quickRunOnOverview('${m.ex}')">Predict ${m.ex} →</button></div>`;
+  document.getElementById('cellDetailBox').innerHTML=`<div><span class="pill-tag" style="background:${m.bg};color:${m.col};border:1px solid ${m.col}33;margin-bottom:7px;">${m.axis}</span><h3 style="font-family:var(--ff-serif);font-size:1.12rem;font-weight:700;color:var(--ink-950);margin-bottom:5px;">${m.title}</h3><p style="font-size:.84rem;color:var(--ink-700);line-height:1.58;margin-bottom:10px;">${m.desc}</p><div style="font-size:.78rem;color:var(--ink-700);display:grid;gap:4px;"><div><strong>Compartment:</strong> ${m.loc}</div><div><strong>Hormone Pathway:</strong> ${m.hormone}</div><div><strong>Domains:</strong><div>${m.domains.map(([d,c])=>`<span class="dom-chip" style="background:${c}">${d}</span>`).join('')}</div></div></div></div><div style="padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><span style="font-family:var(--ff-mono);font-size:.75rem;color:var(--ink-500);">Reference locus: <strong>${m.ex}</strong></span><button type="button" class="btn btn-primary btn-sm" onclick="quickRunOnOverview('${m.ex}')">Predict ${m.ex} →</button></div>`;
 }
 
 function setInputMethod(method,btn){document.querySelectorAll('.method-grid .method-card').forEach(c=>c.classList.toggle('active',c===btn));document.getElementById('methodPanelUpload').style.display=method==='upload'?'block':'none';document.getElementById('methodPanelAccession').style.display=method==='accession'?'block':'none';}
@@ -1754,7 +1769,7 @@ function buildDbHyperlinksHtml(r){
   links.push([`STRING PPI ↗`,`https://string-db.org/cgi/network?identifiers=${encodeURIComponent(tair||gene)}`,'#FFFBEB','#B45309','#FDE68A']);
   links.push([`NCBI Gene ↗`,`https://www.ncbi.nlm.nih.gov/gene/?term=${encodeURIComponent(tair||gene)}`,'#F1F5F9','#0F172A','#CBD5E1']);
   links.push([`NCBI Protein ↗`,`https://www.ncbi.nlm.nih.gov/protein/?term=${encodeURIComponent(tair||gene)}`,'#F1F5F9','#0F172A','#CBD5E1']);
-  return `<div class="db-bar"><strong style="font-size:.75rem;color:var(--ink-950);margin-right:4px;">External Databases:</strong>${links.map(([lbl,u,bg,col,bd])=>`<a href="${u}" target="_blank" rel="noopener" class="db-link" style="background:${bg};color:${col};border-color:${bd};">${lbl}</a>`).join('')}<button class="db-link" style="background:#fff;color:var(--ink-950);border-color:var(--border-strong);" onclick="submitNcbiBlast()">NCBI BLASTp ↗</button><button class="db-link" style="background:#fff;color:var(--ink-950);border-color:var(--border-strong);" onclick="submitNcbiCdd()">NCBI CDD ↗</button></div>`;
+  return `<div class="db-bar"><strong style="font-size:.75rem;color:var(--ink-950);margin-right:4px;">External Databases:</strong>${links.map(([lbl,u,bg,col,bd])=>`<a href="${u}" target="_blank" rel="noopener" class="db-link" style="background:${bg};color:${col};border-color:${bd};">${lbl}</a>`).join('')}<button type="button" class="db-link" style="background:#fff;color:var(--ink-950);border-color:var(--border-strong);" onclick="submitNcbiBlast()">NCBI BLASTp ↗</button><button type="button" class="db-link" style="background:#fff;color:var(--ink-950);border-color:var(--border-strong);" onclick="submitNcbiCdd()">NCBI CDD ↗</button></div>`;
 }
 
 function linkifyBioTag(txt, type){
@@ -1872,20 +1887,20 @@ function renderSingleWorkbench(r, area){
     ${buildDbHyperlinksHtml(r)}
 
     <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
-      <button class="btn btn-amber btn-sm" onclick="downloadServerReport('pdf','single',this)">Download PDF Report ↓</button>
-      <button class="btn btn-sky btn-sm" onclick="downloadServerReport('html','single',this)">Download HTML Report ↓</button>
-      <button class="btn btn-primary btn-sm" onclick="openFigureModal()">600 DPI Figures</button>
-      <button class="btn btn-outline btn-sm" onclick="downloadSingle('csv')">Export CSV</button>
-      <button class="btn btn-outline btn-sm" onclick="downloadSingle('tsv')">Export TSV</button>
-      <button class="btn btn-outline btn-sm" onclick="downloadSingle('json')">Export JSON</button>
+      <button type="button" class="btn btn-amber btn-sm" onclick="downloadServerReport('pdf','single',this)">Download PDF Report ↓</button>
+      <button type="button" class="btn btn-sky btn-sm" onclick="downloadServerReport('html','single',this)">Download HTML Report ↓</button>
+      <button type="button" class="btn btn-primary btn-sm" onclick="openFigureModal()">600 DPI Figures</button>
+      <button type="button" class="btn btn-outline btn-sm" onclick="downloadSingle('csv')">Export CSV</button>
+      <button type="button" class="btn btn-outline btn-sm" onclick="downloadSingle('tsv')">Export TSV</button>
+      <button type="button" class="btn btn-outline btn-sm" onclick="downloadSingle('json')">Export JSON</button>
     </div>
 
     <div class="res-tabs">
-      <button class="res-tab active" onclick="switchResTab('${uid}','consensus',this)">1. Consensus &amp; Model Table</button>
-      <button class="res-tab" onclick="switchResTab('${uid}','attr',this)">2. ΔP &amp; Channel Table</button>
-      <button class="res-tab" onclick="switchResTab('${uid}','domains',this)">3. Domains &amp; GO/KEGG</button>
-      <button class="res-tab" onclick="switchResTab('${uid}','biophys',this)">4. Biophysics &amp; ProtParam</button>
-      <button class="res-tab" onclick="switchResTab('${uid}','export',this)">5. Sequence &amp; Motif</button>
+      <button type="button" class="res-tab active" onclick="switchResTab('${uid}','consensus',this)">1. Consensus &amp; Model Table</button>
+      <button type="button" class="res-tab" onclick="switchResTab('${uid}','attr',this)">2. ΔP &amp; Channel Table</button>
+      <button type="button" class="res-tab" onclick="switchResTab('${uid}','domains',this)">3. Domains &amp; GO/KEGG</button>
+      <button type="button" class="res-tab" onclick="switchResTab('${uid}','biophys',this)">4. Biophysics &amp; ProtParam</button>
+      <button type="button" class="res-tab" onclick="switchResTab('${uid}','export',this)">5. Sequence &amp; Motif</button>
     </div>
 
     <div class="res-pane active" id="${uid}-consensus">
@@ -1916,7 +1931,7 @@ function renderSingleWorkbench(r, area){
 
     <div class="res-pane" id="${uid}-biophys">
       <div class="grid-2" style="margin-bottom:12px;">
-        <div class="chart-card"><div class="chart-head"><span class="chart-title">Sliding-Window Hydropathy &amp; Charge</span><div class="chart-actions"><div class="seg-switch"><button type="button" onclick="updateHydroTracks('${uid}',5,this)">5aa</button><button type="button" onclick="updateHydroTracks('${uid}',7,this)">7aa</button><button type="button" onclick="updateHydroTracks('${uid}',13,this)">13aa</button><button type="button" class="active" onclick="updateHydroTracks('${uid}',19,this)">19aa</button><button type="button" onclick="updateHydroTracks('${uid}',25,this)">25aa</button></div>${saveButtonsHtml(`${uid}-hydroStage`, `${r.name}_hydropathy`)}</div></div><div style="display:flex;gap:12px;font-size:.72rem;font-weight:600;color:var(--ink-700);flex-wrap:wrap;"><label style="cursor:pointer;"><input type="checkbox" id="${uid}-chkH" checked onchange="updateHydroTracks('${uid}')"/> Hydropathy</label><label style="cursor:pointer;"><input type="checkbox" id="${uid}-chkC" checked onchange="updateHydroTracks('${uid}')"/> Net Charge</label><label style="cursor:pointer;"><input type="checkbox" id="${uid}-chkTM" checked onchange="updateHydroTracks('${uid}')"/> +1.6 TM Cutoff</label></div><div id="${uid}-hydroStage">${buildHydroChargeSvg(r.sequence,19)}</div></div>
+        <div class="chart-card"><div class="chart-head"><span class="chart-title">Sliding-Window Hydropathy &amp; Charge</span><div class="chart-actions"><div class="seg-switch"><button type="button" onclick="updateHydroTracks('${uid}',5,this)">5aa</button><button type="button" onclick="updateHydroTracks('${uid}',7,this)">7aa</button><button type="button" onclick="updateHydroTracks('${uid}',13,this)">13aa</button><button type="button" class="active" onclick="updateHydroTracks('${uid}',19,this)">19aa</button><button type="button" onclick="updateHydroTracks('${uid}',25,this)">25aa</button></div>${saveButtonsHtml(`${uid}-hydroStage`, `${r.name}_hydropathy`)}</div></div><div style="display:flex;gap:12px;font-size:.72rem;font-weight:600;color:var(--ink-700);flex-wrap:wrap;"><label style="cursor:pointer;"><input type="checkbox" id="${uid}-chkH" checked onchange="updateHydroTracks('${uid}')" aria-label="${uid} chkH"/> Hydropathy</label><label style="cursor:pointer;"><input type="checkbox" id="${uid}-chkC" checked onchange="updateHydroTracks('${uid}')" aria-label="${uid} chkC"/> Net Charge</label><label style="cursor:pointer;"><input type="checkbox" id="${uid}-chkTM" checked onchange="updateHydroTracks('${uid}')" aria-label="${uid} chkTM"/> +1.6 TM Cutoff</label></div><div id="${uid}-hydroStage">${buildHydroChargeSvg(r.sequence,19)}</div></div>
         <div class="chart-card"><div class="chart-head"><span class="chart-title">Uversky (2000) Charge–Hydropathy Plot</span><div class="chart-actions">${saveButtonsHtml(`${uid}-uverskyStage`, `${r.name}_uversky`)}</div></div><div id="${uid}-uverskyStage">${buildUverskySvg(r)}</div></div>
       </div>
       <div class="chart-card" style="margin-bottom:12px;"><div class="chart-head"><span class="chart-title">Amino Acid &amp; Enrichment Profile</span><div class="chart-actions"><div class="seg-switch"><button type="button" class="active" onclick="switchAaView('${uid}','bars',this)">20-AA Bars</button><button type="button" onclick="switchAaView('${uid}','donut',this)">Property Donut</button><button type="button" onclick="switchAaView('${uid}','enrich',this)">Baseline Enrichment Δ%</button></div>${saveButtonsHtml(`${uid}-aaStage`, `${r.name}_aa_profile`)}</div></div><div id="${uid}-aaStage">${buildAaProfileSvg(r.aa_composition,'bars')}</div></div>
@@ -1924,7 +1939,7 @@ function renderSingleWorkbench(r, area){
     </div>
 
     <div class="res-pane" id="${uid}-export">
-      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;"><input id="${uid}-motifFind" type="text" placeholder="Search motif regex (e.g. WRKY|DFG|L..L..L)..." oninput="highlightCustomMotif('${uid}',this.value)" style="flex:1;min-width:220px;padding:7px 11px;border-radius:7px;border:1px solid var(--border-strong);font-family:var(--ff-mono);font-size:.79rem;"/><span id="${uid}-motifCnt" class="pill-tag" style="background:var(--surface-alt);color:var(--ink-950);">0 matches</span><button class="btn btn-outline btn-sm" onclick="copyTextCmd('>'+_singleResult.name+'\\n'+_singleResult.sequence,'FASTA copied')">Copy FASTA</button></div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;"><input id="${uid}-motifFind" type="text" placeholder="Search motif regex (e.g. WRKY|DFG|L..L..L)..." oninput="highlightCustomMotif('${uid}',this.value)" style="flex:1;min-width:220px;padding:7px 11px;border-radius:7px;border:1px solid var(--border-strong);font-family:var(--ff-mono);font-size:.79rem;"/><span id="${uid}-motifCnt" class="pill-tag" style="background:var(--surface-alt);color:var(--ink-950);">0 matches</span><button type="button" class="btn btn-outline btn-sm" onclick="copyTextCmd('>'+_singleResult.name+'\\n'+_singleResult.sequence,'FASTA copied')">Copy FASTA</button></div>
       <div id="${uid}-seqview" style="font-family:var(--ff-mono);font-size:.76rem;line-height:1.7;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:13px;word-break:break-all;max-height:235px;overflow-y:auto;">${escHtml(r.sequence||'')}</div>
     </div>
   </div>`;
@@ -1960,7 +1975,7 @@ function renderBatchWorkbench(data, area){
   area.innerHTML=`<div class="card" style="padding:22px 24px;border-top:4px solid var(--maroon-700);">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
       <div><h2 style="font-family:var(--ff-serif);font-size:1.35rem;font-weight:700;color:var(--ink-950);">Cohort Screening Summary (${data.total} Proteins)</h2>${jobUrl?`<div style="font-family:var(--ff-mono);font-size:.73rem;color:var(--ink-500);">Job URL: <a href="${jobRel}" style="color:var(--maroon-700);font-weight:700;">${jobUrl}</a> <button type="button" class="btn btn-outline btn-xs" style="margin-left:6px;" onclick="copyTextCmd('${jobUrl}','Job URL copied')">Copy Link</button></div>`:''}</div>
-      <div style="display:flex;gap:7px;flex-wrap:wrap;"><button class="btn btn-amber btn-sm" onclick="downloadServerReport('pdf','batch',this)">Cohort PDF ↓</button><button class="btn btn-sky btn-sm" onclick="downloadServerReport('html','batch',this)">Cohort HTML ↓</button><button class="btn btn-outline btn-sm" onclick="downloadBatch('csv')">33-Col CSV</button><button class="btn btn-outline btn-sm" onclick="downloadBatch('tsv')">33-Col TSV</button><button class="btn btn-outline btn-sm" onclick="downloadBatch('json')">JSON</button><button class="btn btn-outline btn-sm" onclick="downloadBatch('fasta')">Positive FASTA</button><button class="btn btn-outline btn-sm" onclick="downloadBatch('tier1_tsv')">★ Tier-1 TSV (${t1Count})</button><button class="btn btn-primary btn-sm" onclick="openFigureModal(_batchResults[0])">600 DPI Figures</button></div>
+      <div style="display:flex;gap:7px;flex-wrap:wrap;"><button type="button" class="btn btn-amber btn-sm" onclick="downloadServerReport('pdf','batch',this)">Cohort PDF ↓</button><button type="button" class="btn btn-sky btn-sm" onclick="downloadServerReport('html','batch',this)">Cohort HTML ↓</button><button type="button" class="btn btn-outline btn-sm" onclick="downloadBatch('csv')">33-Col CSV</button><button type="button" class="btn btn-outline btn-sm" onclick="downloadBatch('tsv')">33-Col TSV</button><button type="button" class="btn btn-outline btn-sm" onclick="downloadBatch('json')">JSON</button><button type="button" class="btn btn-outline btn-sm" onclick="downloadBatch('fasta')">Positive FASTA</button><button type="button" class="btn btn-outline btn-sm" onclick="downloadBatch('tier1_tsv')">★ Tier-1 TSV (${t1Count})</button><button type="button" class="btn btn-primary btn-sm" onclick="openFigureModal(_batchResults[0])">600 DPI Figures</button></div>
     </div>
     <div class="live-threshold-dock" style="justify-content:space-between;">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -1975,7 +1990,7 @@ function renderBatchWorkbench(data, area){
       <div class="chart-card"><div class="chart-head"><span class="chart-title">Biotic vs Abiotic Decision Plane</span><div class="chart-actions">${saveButtonsHtml('batchQuadBox','phytoguarddl_cohort_quadrant')}</div></div><div id="batchQuadBox">${plots.quad}</div></div>
     </div>
     <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-      <div style="display:flex;flex-wrap:wrap;gap:6px;" id="batchFilters"><button class="ex-pill" onclick="filterBatchTable('all',this)">All (${data.total})</button><button class="ex-pill biotic" onclick="filterBatchTable('pos',this)">Positives (${posCnt})</button><button class="ex-pill" onclick="filterBatchTable('biotic',this)">Biotic (${bioticCnt})</button><button class="ex-pill" onclick="filterBatchTable('abiotic',this)">Abiotic (${abioticCnt})</button><button class="ex-pill" onclick="filterBatchTable('dual',this)">Dual Crosstalk (${dualCnt})</button><button class="ex-pill" onclick="filterBatchTable('tier1',this)">★ Tier-1 (${t1Count})</button></div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;" id="batchFilters"><button type="button" class="ex-pill" onclick="filterBatchTable('all',this)">All (${data.total})</button><button type="button" class="ex-pill biotic" onclick="filterBatchTable('pos',this)">Positives (${posCnt})</button><button type="button" class="ex-pill" onclick="filterBatchTable('biotic',this)">Biotic (${bioticCnt})</button><button type="button" class="ex-pill" onclick="filterBatchTable('abiotic',this)">Abiotic (${abioticCnt})</button><button type="button" class="ex-pill" onclick="filterBatchTable('dual',this)">Dual Crosstalk (${dualCnt})</button><button type="button" class="ex-pill" onclick="filterBatchTable('tier1',this)">★ Tier-1 (${t1Count})</button></div>
       <input id="batchSearch" type="text" placeholder="Filter accession, axis, class..." oninput="filterBatchTable(window._bMode||'all')" style="padding:7px 11px;border-radius:7px;border:1px solid var(--border-strong);font-size:.8rem;min-width:210px;"/>
     </div>
     <div class="batch-table-wrap"><table class="pg-table"><thead><tr><th>Sequence ID &amp; DBs</th><th class="sortable" onclick="sortBatchBy('len')">Len ⇅</th><th class="sortable" onclick="sortBatchBy('score')">Score · 5-Model LEDs ⇅</th><th>Axis Call &amp; Split</th><th>Function &amp; Fold</th><th>Priority</th><th>Details</th></tr></thead><tbody id="batchTbody"></tbody></table></div>
@@ -2003,7 +2018,7 @@ function filterBatchTable(mode,btn){
       <td><span class="pill-tag" style="background:${st.bg};color:${st.col};">${escHtml(st.isPos?(r.biological_axis||'Stress/Defense'):'Basal Control')}</span><div style="display:flex;height:4px;border-radius:2px;overflow:hidden;margin-top:4px;background:#E8DADC;max-width:130px;"><span style="width:${bW}%;background:#881337;"></span><span style="width:${aW}%;background:#0284C7;"></span><span style="width:${dW}%;background:#6D28D9;"></span></div></td>
       <td style="font-size:.77rem;"><strong>${escHtml(st.isPos?(p2.phase2_class||'Responder'):'Basal / Housekeeping')}</strong><br/><span style="color:var(--ink-500);">${escHtml(pr.disorder_status||'Ordered')} · pI ${pr.pi_est??'—'}</span></td>
       <td>${st.isPos&&isTier1(r,thr)?'<span class="pill-tag" style="background:var(--amber-soft);color:var(--amber-700);">★ TIER-1</span>':'—'}</td>
-      <td><button class="btn btn-outline btn-sm" onclick="openBatchDetail(${idx})">Details →</button></td>
+      <td><button type="button" class="btn btn-outline btn-sm" onclick="openBatchDetail(${idx})">Details →</button></td>
     </tr>`;
   }).join('')||'<tr><td colspan="7" style="text-align:center;padding:18px;color:var(--ink-500);">No matching sequences.</td></tr>';
 }
@@ -2286,7 +2301,7 @@ function renderCurrentFigure(){
 function downloadActiveFigure(fmt){const svgEl=document.querySelector('#pubSvgStage svg');if(!svgEl)return;const svgStr=new XMLSerializer().serializeToString(svgEl);if(fmt==='svg')return triggerDownload(svgStr,'image/svg+xml',`phytoguarddl_${_activeFigId}.svg`);const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=3600;c.height=2400;const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,3600,2400);ctx.drawImage(img,0,0,3600,2400);c.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`phytoguarddl_${_activeFigId}_600DPI.${fmt}`;a.click();},fmt==='jpg'?'image/jpeg':'image/png',0.96);};img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svgStr);}
 
 function recordHistory(e){try{const l=JSON.parse(localStorage.getItem('pg_hist_v2')||'[]');l.unshift({...e,ts:new Date().toLocaleTimeString()});localStorage.setItem('pg_hist_v2',JSON.stringify(l.slice(0,8)));renderHistory();}catch(err){}}
-function renderHistory(){let l=[];try{l=JSON.parse(localStorage.getItem('pg_hist_v2')||'[]');}catch(err){}document.getElementById('histCount').textContent=l.length;const box=document.getElementById('historyList');box.innerHTML=l.length?l.map((it,i)=>`<button class="ex-pill" onclick="restoreHistory(${i})">${escHtml(it.label)} · ${it.ts}</button>`).join(''):'No queries recorded.';}
+function renderHistory(){let l=[];try{l=JSON.parse(localStorage.getItem('pg_hist_v2')||'[]');}catch(err){}document.getElementById('histCount').textContent=l.length;const box=document.getElementById('historyList');box.innerHTML=l.length?l.map((it,i)=>`<button type="button" class="ex-pill" onclick="restoreHistory(${i})">${escHtml(it.label)} · ${it.ts}</button>`).join(''):'No queries recorded.';}
 function restoreHistory(i){const it=JSON.parse(localStorage.getItem('pg_hist_v2')||'[]')[i];if(!it)return;if(it.jobId)return loadJobById(it.jobId);if(it.seq){document.getElementById('protein-fasta-editor').value=`>${it.name}\n${it.seq}`;updateEditorMetrics();runSmartPrediction();}}
 function toggleHistoryDrawer(){const d=document.getElementById('historyDrawer');d.style.display=d.style.display==='none'?'block':'none'}
 function clearSessionHistory(){localStorage.removeItem('pg_hist_v2');renderHistory();showToast('Cleared query history')}
