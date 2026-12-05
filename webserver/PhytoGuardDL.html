@@ -1539,7 +1539,7 @@ function updateEditorMetrics(){
       dnaEl.textContent=`Nucleotide sequence detected in '${dnaHit.name}' under Strict Protein-Only mode.`;
     }else{
       dnaEl.style.background='var(--sky-soft)';dnaEl.style.borderColor='var(--sky-bd)';dnaEl.style.color='var(--sky-700)';
-      dnaEl.textContent=`🧬 Coding DNA / mRNA detected in '${dnaHit.name}' — PhytoGuardDL will auto-translate Frame +1 CDS or longest 6-frame ORF (>=30 aa).`;
+      dnaEl.textContent=`Coding DNA / mRNA detected in '${dnaHit.name}' — PhytoGuardDL will auto-translate Frame +1 CDS or longest 6-frame ORF (>=30 aa).`;
     }
   }else dnaEl.style.display='none';
 }
@@ -1899,7 +1899,7 @@ function renderSingleWorkbench(r, area){
           <span id="${uid}-verdictBadge" class="pill-tag" style="background:${st.bg};color:${st.col};border:1px solid ${st.border};">${escHtml(r.prediction)}</span>
           <span class="pill-tag" style="background:var(--surface-alt);color:var(--ink-950);">${r.confidence} CONFIDENCE</span>
           ${t1?'<span class="pill-tag" style="background:var(--amber-soft);color:var(--amber-700);border:1px solid var(--amber-bd);">★ TIER-1 PRIORITY</span>':''}
-          ${r.translation_info?`<span class="pill-tag" style="background:var(--sky-soft);color:var(--sky-700);border:1px solid var(--sky-bd);">🧬 CDS Translated (${escHtml(r.translation_info.frame)} · ${r.translation_info.nucleotide_bp} bp → ${r.translation_info.translated_aa} aa)</span>`:''}
+          ${r.translation_info?`<span class="pill-tag" style="background:var(--sky-soft);color:var(--sky-700);border:1px solid var(--sky-bd);">CDS Translated (${escHtml(r.translation_info.frame)} · ${r.translation_info.nucleotide_bp} bp → ${r.translation_info.translated_aa} aa)</span>`:''}
         </div>
         <h2 style="font-family:var(--ff-serif);font-size:1.36rem;font-weight:700;color:var(--ink-950);">${escHtml(r.name)} <span style="font-family:var(--ff-mono);font-size:.82rem;color:var(--ink-500);font-weight:500;">(${r.length} aa)</span></h2>
       </div>
