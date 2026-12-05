@@ -107,35 +107,49 @@ _KNOWN_UNIPROT = {
 
 def _extract_db_links(name: str) -> List[tuple]:
     from urllib.parse import quote
-    nm = str(name or "query").strip()
+    nm = str(name or "query").strip().lstrip(">")
+    sp_m = re.match(r"^(?:sp|tr)\|([A-Z0-9]+)\|([A-Za-z0-9]+)(?:_[A-Za-z0-9]+)?", nm, re.I)
     tair_m = re.search(r"(AT[1-5MC]G\d{5})", nm, re.I)
-    uni_m = re.search(r"\b([OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9](?:[A-Z][A-Z0-9]{2}[0-9]){1,2})\b", nm, re.I)
+    rice_rap_m = re.search(r"(Os\d{2}g\d{7})", nm, re.I)
+    rice_loc_m = re.search(r"(LOC_Os\d{2}g\d{5})", nm, re.I)
+    refseq_m = re.search(r"\b((?:NP|XP|WP|NM|XM|NC|NR|XR)_\d+(?:\.\d+)?)\b", nm, re.I)
+    crop_m = re.search(r"\b(TraesCS[A-Za-z0-9]+|Zm00001[a-z]+\d+|Solyc\d{2}g\d+|Glyma\.\d{2}G\d+|Sobic\.\d{3}G\d+|HORVU[A-Za-z0-9.]+|AHYPO_\d+)\b", nm, re.I)
+    uni_m = sp_m or re.search(r"\b([OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9](?:[A-Z][A-Z0-9]{2}[0-9]){1,2})\b", nm, re.I)
     tair = tair_m.group(1).upper() if tair_m else None
-    gene = re.split(r"[\s|_]+", nm)[0] or "query"
+    rice = rice_rap_m.group(1) if rice_rap_m else (rice_loc_m.group(1) if rice_loc_m else None)
+    refseq = refseq_m.group(1) if refseq_m else None
+    crop = re.sub(r"\.\d+$", "", crop_m.group(1)) if crop_m else None
+    raw_tok = (re.split(r"[\s|]+", nm)[0] if nm else "query") or "query"
+    gene = sp_m.group(2) if sp_m else re.sub(r"\.\d+$", "", (refseq or rice or crop or raw_tok.split("_")[0] or raw_tok))
     uni = (uni_m.group(1).upper() if uni_m else None) or _KNOWN_UNIPROT.get(tair or "") or _KNOWN_UNIPROT.get(gene.upper())
-    q = uni or tair or gene
-    q_enc = quote(q, safe="")
+    search_tok = tair or refseq or rice or crop or uni or gene
+    is_generic = (not uni and not tair and not refseq and not rice and not crop and bool(re.match(r"^(?:query|seq|sequence|protein|unnamed|test)(?:[_-]?\d+)?$", raw_tok, re.I)))
+    if is_generic:
+        return [
+            ("NCBI BLASTp", "https://blast.ncbi.nlm.nih.gov/Blast.cgi?PROGRAM=blastp&PAGE_TYPE=BlastSearch"),
+            ("NCBI CDD", "https://www.ncbi.nlm.nih.gov/Structure/cdd/wrpsb.cgi"),
+            ("InterProScan", "https://www.ebi.ac.uk/interpro/search/sequence/"),
+        ]
+    s_enc = quote(search_tok, safe="")
     links = []
     if uni:
         links.append((f"UniProtKB ({uni})", f"https://www.uniprot.org/uniprotkb/{quote(uni, safe='')}/entry"))
     else:
-        links.append((f"UniProtKB ({q})", f"https://www.uniprot.org/uniprotkb?query={q_enc}+AND+taxonomy_id:33090"))
-    rice_m = re.search(r"(Os\d{2}g\d{7})", nm, re.I)
-    rice = rice_m.group(1) if rice_m else None
+        links.append((f"UniProtKB ({search_tok})", f"https://www.uniprot.org/uniprotkb?query={s_enc}+AND+taxonomy_id:33090"))
     if tair:
         links.append((f"TAIR ({tair})", f"https://www.arabidopsis.org/locus?name={quote(tair, safe='')}"))
         plants_url = f"https://plants.ensembl.org/Arabidopsis_thaliana/Gene/Summary?g={quote(tair, safe='')}"
-    elif rice:
-        plants_url = f"https://plants.ensembl.org/Oryza_sativa/Gene/Summary?g={quote(rice, safe='')}"
+    elif rice_rap_m:
+        plants_url = f"https://plants.ensembl.org/Oryza_sativa/Gene/Summary?g={quote(rice_rap_m.group(1), safe='')}"
     else:
-        plants_url = f"https://www.ensembl.org/search?q={quote(gene, safe='')}"
-    links.append((f"Ensembl Plants ({tair or rice or gene})", plants_url))
+        plants_url = f"https://www.ensembl.org/search?q={s_enc}"
+    links.append((f"Ensembl Plants ({search_tok})", plants_url))
     if uni:
         links.append((f"AlphaFold 3D ({uni})", f"https://alphafold.ebi.ac.uk/entry/{quote(uni, safe='')}"))
     else:
-        links.append(("AlphaFold 3D", f"https://alphafold.ebi.ac.uk/search/text/{q_enc}"))
-    links.append(("STRING PPI", f"https://string-db.org/cgi/network?identifiers={quote(tair or gene, safe='')}"))
-    links.append(("NCBI Protein", f"https://www.ncbi.nlm.nih.gov/protein/?term={quote(tair or gene, safe='')}"))
+        links.append(("AlphaFold 3D", f"https://alphafold.ebi.ac.uk/search/text/{s_enc}"))
+    links.append(("STRING PPI", f"https://string-db.org/cgi/network?identifiers={s_enc}"))
+    links.append(("NCBI Protein", f"https://www.ncbi.nlm.nih.gov/protein/?term={s_enc}"))
     return links
 
 
