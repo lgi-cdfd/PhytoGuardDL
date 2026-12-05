@@ -1954,6 +1954,7 @@ function renderSingleWorkbench(r, area){
         <div style="background:#fff;border:1px solid var(--border);border-radius:8px;padding:12px;"><strong style="font-size:.78rem;">KEGG Pathways (Map ↗)</strong><div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:5px;">${(p2.kegg_pathways||['None']).map(d=>d==='None'?d:linkifyBioTag(d,'kegg')).join('')}</div></div>
       </div>
       <div class="detail-table-card"><div class="detail-table-head"><strong style="font-size:.82rem;color:var(--ink-950);">Table 3 · Annotated Domain Coordinate Index (${laned.length} Regions)</strong></div><div class="batch-table-wrap" style="border:none;border-radius:0;"><table class="pg-table"><thead><tr><th>#</th><th>Domain / Feature</th><th>Start aa</th><th>End aa</th><th>Span</th><th>Action</th></tr></thead><tbody>${laned.length?laned.map((d,i)=>`<tr><td style="font-family:var(--ff-mono);">${i+1}</td><td><strong>${escHtml(d.domain_name)}</strong></td><td style="font-family:var(--ff-mono);">${d.start_res}</td><td style="font-family:var(--ff-mono);">${d.end_res}</td><td style="font-family:var(--ff-mono);">${d.end_res-d.start_res+1} aa</td><td><button type="button" class="btn btn-outline btn-xs" onclick="highlightSeqRange('${uid}',${d.start_res},${d.end_res},'${escHtml(d.domain_name)}')">Highlight Sequence</button></td></tr>`).join(''):'<tr><td colspan="6" style="text-align:center;color:var(--ink-500);padding:14px;">No domain intervals annotated.</td></tr>'}</tbody></table></div></div>
+      <div id="${uid}-domSeqPreview" style="display:none;margin-top:12px;"></div>
     </div>
 
     <div class="res-pane" id="${uid}-biophys">
@@ -1972,7 +1973,24 @@ function renderSingleWorkbench(r, area){
   </div>`;
 }
 
-function highlightSeqRange(uid,start,end,label){const el=document.getElementById(`${uid}-seqview`),seq=(_singleResult&&_singleResult.sequence)||'';if(!el||!seq)return;el.innerHTML=escHtml(seq.slice(0,start-1))+`<mark style="background:#FDE68A;font-weight:700;padding:1px 2px;border-radius:2px;">${escHtml(seq.slice(start-1,end))}</mark>`+escHtml(seq.slice(end));showToast(`Highlighted ${label} (aa ${start}-${end})`);}
+function highlightSeqRange(uid,start,end,label){
+  const rec=(window._wbMap&&window._wbMap[uid])||_singleResult;
+  const seq=(rec&&rec.sequence)||'';
+  if(!seq)return;
+  const sIdx=Math.max(0,start-1), eIdx=Math.min(seq.length,end);
+  const highlighted=escHtml(seq.slice(0,sIdx))+`<mark style="background:#FDE68A;color:#581322;font-weight:700;padding:1px 3px;border-radius:3px;">${escHtml(seq.slice(sIdx,eIdx))}</mark>`+escHtml(seq.slice(eIdx));
+  const seqEl=document.getElementById(`${uid}-seqview`);
+  if(seqEl) seqEl.innerHTML=highlighted;
+  const box=document.getElementById(`${uid}-domSeqPreview`);
+  if(box){
+    const sub=seq.slice(sIdx,eIdx);
+    box.style.display='block';
+    box.innerHTML=`<div class="detail-table-card" style="border-color:var(--maroon-bd);"><div class="detail-table-head" style="background:var(--maroon-soft);"><strong style="font-size:.8rem;color:var(--maroon-900);">Highlighted Domain Sequence · ${escHtml(label)} (aa ${start}–${end}, ${eIdx-sIdx} aa)</strong><div style="display:flex;gap:6px;"><button type="button" class="btn btn-outline btn-xs" onclick="copyTextCmd('${sub}','Domain sequence copied')">Copy Region</button><button type="button" class="btn btn-outline btn-xs" onclick="document.getElementById('${uid}-domSeqPreview').style.display='none'">Close</button></div></div><div style="font-family:var(--ff-mono);font-size:.75rem;line-height:1.75;background:#fff;padding:12px 14px;word-break:break-all;max-height:200px;overflow-y:auto;">${highlighted}</div></div>`;
+    const mk=box.querySelector('mark');
+    if(mk) mk.scrollIntoView({behavior:'smooth',block:'nearest'});
+  }
+  showToast(`Highlighted ${label} (aa ${start}–${end})`);
+}
 function highlightCustomMotif(uid,pat){const el=document.getElementById(`${uid}-seqview`),cnt=document.getElementById(`${uid}-motifCnt`),seq=(window._wbMap[uid]&&window._wbMap[uid].sequence)||'';if(!el||!seq)return;if(!pat||pat.length<2){el.textContent=seq;if(cnt)cnt.textContent='0 matches';return;}try{const rx=new RegExp(`(${pat})`,'gi'),hits=(seq.match(rx)||[]).length;el.innerHTML=escHtml(seq).replace(rx,'<mark style="background:#FBCFE8;font-weight:700;border-radius:2px;">$1</mark>');if(cnt)cnt.textContent=`${hits} match${hits===1?'':'es'}`;}catch(e){el.textContent=seq;if(cnt)cnt.textContent='invalid regex';}}
 
 function buildBatchPlotsSvg(results, thr){
