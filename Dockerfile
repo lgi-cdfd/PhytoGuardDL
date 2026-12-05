@@ -16,6 +16,12 @@ COPY phytoguarddl_client.py /app/phytoguarddl_client.py
 COPY LICENSE /app/LICENSE
 COPY README.md /app/README.md
 
+RUN useradd -m -u 10001 appuser && \
+    mkdir -p /app/webserver/job_store /app/webserver/contact_messages /app/webserver/email_results && \
+    chown -R appuser:appuser /app
+
+USER appuser
+
 EXPOSE 8000
 
 CMD ["python", "webserver/server_phytoguarddl.py", "--host", "0.0.0.0", "--port", "8000"]

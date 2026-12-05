@@ -1760,15 +1760,39 @@ function buildAaProfileSvg(aaComp, mode='bars'){
   return `<svg viewBox="0 0 580 148" style="width:100%;height:auto;display:block;">${keys.map((a,i)=>{const x=26+i*27,bh=Math.max(2,((aaComp[a]||0)/maxAa)*92),col='AILMFWV'.includes(a)?'#0284C7':'KRH'.includes(a)?'#881337':'DE'.includes(a)?'#DC2626':'#6D28D9';return `<rect x="${x}" y="${(118-bh).toFixed(1)}" width="18" height="${bh.toFixed(1)}" rx="2.5" fill="${col}" onmousemove="showTip(event,'<b>${a}</b>: ${aaComp[a]}% (Baseline ${AA_BASELINE[a]||5}%)')" onmouseleave="hideTip()" style="cursor:pointer;"/><text x="${x+9}" y="134" text-anchor="middle" font-size="9.5" font-weight="700" font-family="var(--ff-mono)">${a}</text>`;}).join('')}</svg>`;
 }
 
+const _KNOWN_UNIPROT_MAP={AT5G46330:'Q9FL28',FLS2:'Q9FL28',AT4G25480:'Q9M0L0',DREB1A:'Q9M0L0',CBF3:'Q9M0L0',AT2G43790:'Q39026',MPK6:'Q39026',AT3G07040:'Q39214',RPM1:'Q39214',AT2G38470:'Q8S8P5',WRKY33:'Q8S8P5',AT3G12580:'Q9LHA8',HSP70:'Q9LHA8',AT2G01980:'Q9LKW9',SOS1:'Q9LKW9',AT5G47910:'Q9FIJ0',RBOHD:'Q9FIJ0',AT2G14610:'P33154',PR1:'P33154',AT5G20290:'Q93VG5',RPS8A:'Q93VG5'};
+
+function resolvePlantDbRefs(name){
+  const nm=String(name||'query').trim();
+  const tairM=nm.match(/(AT[1-5MC]G\d{5})/i);
+  const spM=nm.match(/^(?:sp|tr)\|([A-Z0-9]+)\|/i);
+  const uniM=spM||nm.match(/\b([OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9](?:[A-Z][A-Z0-9]{2}[0-9]){1,2})\b/i);
+  const tair=tairM?tairM[1].toUpperCase():null;
+  const gene=(nm.split(/[\s|_]+/).find(Boolean)||'query').replace(/^>/,'');
+  const uni=(uniM?uniM[1].toUpperCase():null)||_KNOWN_UNIPROT_MAP[tair||'']||_KNOWN_UNIPROT_MAP[gene.toUpperCase()]||null;
+  const q=uni||tair||gene;
+  return {
+    tair,uni,gene,q,
+    uniprotUrl:uni?`https://www.uniprot.org/uniprotkb/${encodeURIComponent(uni)}/entry`:`https://www.uniprot.org/uniprotkb?query=${encodeURIComponent(tair||gene)}+AND+taxonomy_id:33090`,
+    tairUrl:tair?`https://www.arabidopsis.org/locus?name=${encodeURIComponent(tair)}`:null,
+    plantsUrl:`https://plants.ensembl.org/Multi/Search/Results?q=${encodeURIComponent(tair||gene)};site=ensembl`,
+    afUrl:uni?`https://alphafold.ebi.ac.uk/entry/${encodeURIComponent(uni)}`:`https://alphafold.ebi.ac.uk/search/text/${encodeURIComponent(tair||gene)}`,
+    stringUrl:`https://string-db.org/cgi/network?identifiers=${encodeURIComponent(tair||gene)}`,
+    ncbiGeneUrl:`https://www.ncbi.nlm.nih.gov/gene/?term=${encodeURIComponent(tair||gene)}`,
+    ncbiProtUrl:`https://www.ncbi.nlm.nih.gov/protein/?term=${encodeURIComponent(tair||gene)}`
+  };
+}
+
 function buildDbHyperlinksHtml(r){
-  const nm=String(r.name||'query'),tair=(nm.match(/(AT\dG\d{5})/i)||[])[1],uniprot=(nm.match(/\b([OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9][A-Z][A-Z0-9]{2}[0-9])\b/i)||[])[1],gene=nm.split('_')[0];
+  const ref=resolvePlantDbRefs(r.name);
   const links=[];
-  if(tair) links.push([`TAIR (${tair.toUpperCase()}) ↗`,`https://www.arabidopsis.org/servlets/TairObject?type=locus&name=${tair.toUpperCase()}`,'#FFF5F6','#881337','#F3C6CF']);
-  links.push([`UniProtKB (${uniprot||gene}) ↗`,`https://www.uniprot.org/uniprotkb?query=${encodeURIComponent(uniprot||tair||gene)}`,'#F0F9FF','#0369A1','#BAE6FD']);
-  links.push([`AlphaFold DB ↗`,`https://alphafold.ebi.ac.uk/search/text/${encodeURIComponent(uniprot||tair||gene)}`,'#F5F3FF','#6D28D9','#DDD6FE']);
-  links.push([`STRING PPI ↗`,`https://string-db.org/cgi/network?identifiers=${encodeURIComponent(tair||gene)}`,'#FFFBEB','#B45309','#FDE68A']);
-  links.push([`NCBI Gene ↗`,`https://www.ncbi.nlm.nih.gov/gene/?term=${encodeURIComponent(tair||gene)}`,'#F1F5F9','#0F172A','#CBD5E1']);
-  links.push([`NCBI Protein ↗`,`https://www.ncbi.nlm.nih.gov/protein/?term=${encodeURIComponent(tair||gene)}`,'#F1F5F9','#0F172A','#CBD5E1']);
+  links.push([`UniProtKB (${escHtml(ref.uni||ref.gene)}) ↗`,ref.uniprotUrl,'#F0F9FF','#0369A1','#BAE6FD']);
+  if(ref.tair) links.push([`TAIR (${escHtml(ref.tair)}) ↗`,ref.tairUrl,'#FFF5F6','#881337','#F3C6CF']);
+  links.push([`Ensembl Plants ↗`,ref.plantsUrl,'#ECFDF5','#047857','#A7F3D0']);
+  links.push([`AlphaFold 3D${ref.uni?` (${escHtml(ref.uni)})`:''} ↗`,ref.afUrl,'#F5F3FF','#6D28D9','#DDD6FE']);
+  links.push([`STRING PPI ↗`,ref.stringUrl,'#FFFBEB','#B45309','#FDE68A']);
+  links.push([`NCBI Gene ↗`,ref.ncbiGeneUrl,'#F1F5F9','#0F172A','#CBD5E1']);
+  links.push([`NCBI Protein ↗`,ref.ncbiProtUrl,'#F1F5F9','#0F172A','#CBD5E1']);
   return `<div class="db-bar"><strong style="font-size:.75rem;color:var(--ink-950);margin-right:4px;">External Databases:</strong>${links.map(([lbl,u,bg,col,bd])=>`<a href="${u}" target="_blank" rel="noopener" class="db-link" style="background:${bg};color:${col};border-color:${bd};">${lbl}</a>`).join('')}<button type="button" class="db-link" style="background:#fff;color:var(--ink-950);border-color:var(--border-strong);" onclick="submitNcbiBlast()">NCBI BLASTp ↗</button><button type="button" class="db-link" style="background:#fff;color:var(--ink-950);border-color:var(--border-strong);" onclick="submitNcbiCdd()">NCBI CDD ↗</button></div>`;
 }
 
@@ -2009,10 +2033,10 @@ function filterBatchTable(mode,btn){
       return `<tr><td><strong>${escHtml(r.name)}</strong></td><td style="font-family:var(--ff-mono);">—</td><td><span class="pill-tag" style="background:var(--rose-soft);color:var(--rose-600);">INVALID</span></td><td colspan="3" style="font-size:.77rem;color:var(--rose-600);">${escHtml(r.error||'Invalid input sequence')}</td><td>—</td></tr>`;
     }
     const leds=base.map((v,i)=>`<span class="dot-led" title="${['MLP','XGB','HGB','ET','RF'][i]}: ${(v||0).toFixed(3)}" style="background:${(v||0)>=thr?'#881337':'#CBD5E1'};"></span>`).join('');
-    const tair=(String(r.name||'').match(/(AT\dG\d{5})/i)||[])[1],gene=String(r.name||'').split('_')[0];
+    const ref=resolvePlantDbRefs(r.name);
     const bW=(Number(axp['Biotic Defense']||0)*100).toFixed(0),aW=(Number(axp['Abiotic Stress']||0)*100).toFixed(0),dW=(Number(axp['Dual Crosstalk']||0)*100).toFixed(0);
     return `<tr>
-      <td><strong>${escHtml(r.name)}</strong><div style="margin-top:3px;display:flex;gap:5px;"><a href="https://www.uniprot.org/uniprotkb?query=${encodeURIComponent(tair||gene)}" target="_blank" rel="noopener" style="font-size:.69rem;color:var(--sky-700);font-weight:700;">UniProt↗</a>${tair?`<a href="https://www.arabidopsis.org/servlets/TairObject?type=locus&name=${tair.toUpperCase()}" target="_blank" rel="noopener" style="font-size:.69rem;color:var(--maroon-700);font-weight:700;">TAIR↗</a>`:''}<a href="https://alphafold.ebi.ac.uk/search/text/${encodeURIComponent(tair||gene)}" target="_blank" rel="noopener" style="font-size:.69rem;color:var(--violet-700);font-weight:700;">3D↗</a></div></td>
+      <td><strong>${escHtml(r.name)}</strong><div style="margin-top:3px;display:flex;gap:6px;flex-wrap:wrap;"><a href="${ref.uniprotUrl}" target="_blank" rel="noopener" style="font-size:.69rem;color:var(--sky-700);font-weight:700;">UniProt↗</a>${ref.tair?`<a href="${ref.tairUrl}" target="_blank" rel="noopener" style="font-size:.69rem;color:var(--maroon-700);font-weight:700;">TAIR↗</a>`:`<a href="${ref.plantsUrl}" target="_blank" rel="noopener" style="font-size:.69rem;color:#047857;font-weight:700;">Plants↗</a>`}<a href="${ref.afUrl}" target="_blank" rel="noopener" style="font-size:.69rem;color:var(--violet-700);font-weight:700;">3D↗</a></div></td>
       <td style="font-family:var(--ff-mono);">${r.length||'—'}</td>
       <td><div><strong style="font-family:var(--ff-mono);color:${st.col};">${(r.ensemble_score||0).toFixed(4)}</strong> <span style="font-size:.7rem;color:var(--ink-500);">(${votes}/5)</span></div><div class="dot-ledger">${leds}</div></td>
       <td><span class="pill-tag" style="background:${st.bg};color:${st.col};">${escHtml(st.isPos?(r.biological_axis||'Stress/Defense'):'Basal Control')}</span><div style="display:flex;height:4px;border-radius:2px;overflow:hidden;margin-top:4px;background:#E8DADC;max-width:130px;"><span style="width:${bW}%;background:#881337;"></span><span style="width:${aW}%;background:#0284C7;"></span><span style="width:${dW}%;background:#6D28D9;"></span></div></td>

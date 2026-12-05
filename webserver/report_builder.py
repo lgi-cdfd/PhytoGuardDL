@@ -91,22 +91,44 @@ def _is_tier1(record: Dict[str, Any], threshold: float) -> bool:
     return score >= 0.85 and all(v >= threshold for v in base)
 
 
+_KNOWN_UNIPROT = {
+    "AT5G46330": "Q9FL28", "FLS2": "Q9FL28",
+    "AT4G25480": "Q9M0L0", "DREB1A": "Q9M0L0", "CBF3": "Q9M0L0",
+    "AT2G43790": "Q39026", "MPK6": "Q39026",
+    "AT3G07040": "Q39214", "RPM1": "Q39214",
+    "AT2G38470": "Q8S8P5", "WRKY33": "Q8S8P5",
+    "AT3G12580": "Q9LHA8", "HSP70": "Q9LHA8",
+    "AT2G01980": "Q9LKW9", "SOS1": "Q9LKW9",
+    "AT5G47910": "Q9FIJ0", "RBOHD": "Q9FIJ0",
+    "AT2G14610": "P33154", "PR1": "P33154",
+    "AT5G20290": "Q93VG5", "RPS8A": "Q93VG5",
+}
+
+
 def _extract_db_links(name: str) -> List[tuple]:
-    nm = str(name or "query")
-    tair_m = re.search(r"(AT\dG\d{5})", nm, re.I)
-    uni_m = re.search(r"\b([OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9][A-Z][A-Z0-9]{2}[0-9])\b", nm, re.I)
+    from urllib.parse import quote
+    nm = str(name or "query").strip()
+    tair_m = re.search(r"(AT[1-5MC]G\d{5})", nm, re.I)
+    uni_m = re.search(r"\b([OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9](?:[A-Z][A-Z0-9]{2}[0-9]){1,2})\b", nm, re.I)
     tair = tair_m.group(1).upper() if tair_m else None
-    uni = uni_m.group(1).upper() if uni_m else None
-    gene = nm.split("_")[0]
+    gene = re.split(r"[\s|_]+", nm)[0] or "query"
+    uni = (uni_m.group(1).upper() if uni_m else None) or _KNOWN_UNIPROT.get(tair or "") or _KNOWN_UNIPROT.get(gene.upper())
     q = uni or tair or gene
+    q_enc = quote(q, safe="")
     links = []
+    if uni:
+        links.append((f"UniProtKB ({uni})", f"https://www.uniprot.org/uniprotkb/{quote(uni, safe='')}/entry"))
+    else:
+        links.append((f"UniProtKB ({q})", f"https://www.uniprot.org/uniprotkb?query={q_enc}+AND+taxonomy_id:33090"))
     if tair:
-        links.append((f"TAIR ({tair})", f"https://www.arabidopsis.org/servlets/TairObject?type=locus&name={tair}"))
-    links.append((f"UniProtKB ({q})", f"https://www.uniprot.org/uniprotkb?query={q}"))
-    links.append(("AlphaFold 3D", f"https://alphafold.ebi.ac.uk/search/text/{q}"))
-    links.append(("STRING PPI", f"https://string-db.org/cgi/network?identifiers={tair or gene}"))
-    links.append(("NCBI Gene", f"https://www.ncbi.nlm.nih.gov/gene/?term={tair or gene}"))
-    links.append(("NCBI Protein", f"https://www.ncbi.nlm.nih.gov/protein/?term={tair or gene}"))
+        links.append((f"TAIR ({tair})", f"https://www.arabidopsis.org/locus?name={quote(tair, safe='')}"))
+    links.append((f"Ensembl Plants ({tair or gene})", f"https://plants.ensembl.org/Multi/Search/Results?q={quote(tair or gene, safe='')};site=ensembl"))
+    if uni:
+        links.append((f"AlphaFold 3D ({uni})", f"https://alphafold.ebi.ac.uk/entry/{quote(uni, safe='')}"))
+    else:
+        links.append(("AlphaFold 3D", f"https://alphafold.ebi.ac.uk/search/text/{q_enc}"))
+    links.append(("STRING PPI", f"https://string-db.org/cgi/network?identifiers={quote(tair or gene, safe='')}"))
+    links.append(("NCBI Protein", f"https://www.ncbi.nlm.nih.gov/protein/?term={quote(tair or gene, safe='')}"))
     return links
 
 
@@ -375,7 +397,7 @@ def generate_pdf_report_bytes(payload: Dict[str, Any]) -> bytes:
         f"<b>Classification:</b> <font color='{hex_col}'>{_esc(r.get('prediction'))}</font> &nbsp;|&nbsp; "
         f"<b>Meta-Score:</b> {sc:.4f} (Cutoff t = {thr:.4f}) &nbsp;|&nbsp; "
         f"<b>Consensus:</b> {votes}/5 Models &nbsp;|&nbsp; "
-        f"<b>Priority:</b> {'TIER-1 (5/5 >=0.85)' if (is_pos and _is_tier1(r, thr)) else r.get('confidence', 'HIGH')}{tr_str}"
+        f"<b>Priority:</b> {'TIER-1 (5/5 >=0.85)' if (is_pos and _is_tier1(r, thr)) else _esc(r.get('confidence', 'HIGH'))}{tr_str}"
     )
     story.append(Paragraph(verdict_txt, s_body))
     story.append(Spacer(1, 5))

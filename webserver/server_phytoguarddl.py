@@ -57,27 +57,64 @@ EMAIL_DIR.mkdir(parents=True, exist_ok=True)
 CONTACT_DIR.mkdir(parents=True, exist_ok=True)
 JOBS_DIR.mkdir(parents=True, exist_ok=True)
 
-# Simple in-memory IP rate limiter for email/contact endpoints (max 10 req / 10 min)
+# Simple in-memory IP rate limiter & resource-protection controls
+import threading
 _RATE_BUCKETS: Dict[str, List[float]] = defaultdict(list)
+_RATE_LOCK = threading.Lock()
+_ASYNC_JOB_SEMAPHORE = threading.Semaphore(2)
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
-_JOB_ID_RE = re.compile(r"^pg_job_[a-f0-9]{10}$")
+_JOB_ID_RE = re.compile(r"^pg_job_[a-f0-9]{10,16}$")
+_TRUSTED_PROXIES = {
+    ip.strip()
+    for ip in os.getenv("TRUSTED_PROXY_IPS", "127.0.0.1,::1").split(",")
+    if ip.strip()
+}
+
+
+def _clean_header_value(val: str, max_len: int = 240) -> str:
+    """Strip CR/LF control characters to prevent SMTP/HTTP header injection (CWE-93)."""
+    return re.sub(r"[\r\n\x00]+", " ", str(val or "")).strip()[:max_len]
+
+
+def _get_client_ip(request: Request) -> str:
+    """Extract client IP safely; only trust proxy headers from trusted loopback/proxy hosts (CWE-290)."""
+    peer = request.client.host if request.client else "unknown"
+    if peer in _TRUSTED_PROXIES:
+        x_real = (request.headers.get("x-real-ip") or "").strip()
+        if x_real:
+            return x_real
+        xff = request.headers.get("x-forwarded-for", "")
+        if xff:
+            parts = [p.strip() for p in xff.split(",") if p.strip()]
+            for hop in reversed(parts):
+                if hop not in _TRUSTED_PROXIES:
+                    return hop
+            if parts:
+                return parts[0]
+    return peer
 
 
 def _check_rate_limit(client_ip: str, bucket: str, max_calls: int = 10, window_s: int = 600) -> None:
     now = time.time()
     key = f"{bucket}:{client_ip}"
-    hits = [t for t in _RATE_BUCKETS[key] if now - t < window_s]
-    if len(hits) >= max_calls:
-        raise HTTPException(429, "Rate limit exceeded. Please wait before submitting again.")
-    hits.append(now)
-    _RATE_BUCKETS[key] = hits
+    with _RATE_LOCK:
+        hits = [t for t in _RATE_BUCKETS[key] if now - t < window_s]
+        if len(hits) >= max_calls:
+            raise HTTPException(429, "Rate limit exceeded. Please wait before submitting again.")
+        hits.append(now)
+        _RATE_BUCKETS[key] = hits
 
 
-def _prune_old_jobs(max_age_days: int = 7) -> None:
+def _prune_old_jobs(max_age_days: int = 7, max_files: int = 250) -> None:
     cutoff = time.time() - max_age_days * 86400
     try:
-        for p in JOBS_DIR.glob("pg_job_*.json"):
+        files = sorted(JOBS_DIR.glob("pg_job_*.json"), key=lambda p: p.stat().st_mtime)
+        for p in files:
             if p.stat().st_mtime < cutoff:
+                p.unlink(missing_ok=True)
+        remaining = [p for p in files if p.exists()]
+        if len(remaining) > max_files:
+            for p in remaining[: len(remaining) - max_files]:
                 p.unlink(missing_ok=True)
     except Exception:
         pass
@@ -881,21 +918,56 @@ def custom_redoc_html():
         redoc_favicon_url="/favicon.ico",
     )
 
+_CORS_ORIGINS = [
+    o.strip()
+    for o in os.getenv(
+        "CORS_ALLOW_ORIGINS",
+        "https://phytoguarddl.cdfd.org.in,http://127.0.0.1:8000,http://localhost:8000",
+    ).split(",")
+    if o.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_CORS_ORIGINS,
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["*"],
+    allow_headers=["Content-Type", "Accept"],
 )
+
+_MAX_BATCH_BYTES = 25 * 1024 * 1024  # 25 MB for whole-proteome FASTA batch
+_MAX_DEFAULT_POST_BYTES = 2 * 1024 * 1024  # 2 MB for single/contact/report POSTs
 
 
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
+    if request.method == "POST":
+        cl = request.headers.get("content-length")
+        if cl and cl.isdigit():
+            limit = _MAX_BATCH_BYTES if request.url.path in ("/api/batch", "/batch") else _MAX_DEFAULT_POST_BYTES
+            if int(cl) > limit:
+                return JSONResponse(
+                    status_code=413,
+                    content={"detail": f"Request payload too large (limit {limit // (1024 * 1024)} MB)."},
+                )
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if request.url.path not in ("/docs", "/redoc"):
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; "
+            "script-src 'self' 'unsafe-inline'; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com data:; "
+            "img-src 'self' data: blob:; "
+            "connect-src 'self'; "
+            "object-src 'none'; "
+            "base-uri 'self'; "
+            "frame-ancestors 'self'",
+        )
     return response
 
 
@@ -958,10 +1030,15 @@ def parse_fasta_text(text):
 
 def send_smtp_email(to_email, subject, html_body, attachment_path=None):
     try:
+        clean_to = _clean_header_value(to_email, 254)
+        clean_subj = _clean_header_value(subject, 240)
+        if not _EMAIL_RE.match(clean_to):
+            print(f"  ⚠️ Refused invalid recipient email: {clean_to!r}")
+            return False
         msg = MIMEMultipart("alternative")
         msg["From"] = f"PhytoGuardDL Portal <{GMAIL_SENDER}>"
-        msg["To"] = to_email
-        msg["Subject"] = subject
+        msg["To"] = clean_to
+        msg["Subject"] = clean_subj
 
         msg.attach(MIMEText(html_body, "html"))
 
@@ -1140,10 +1217,17 @@ def download_sample_fasta():
 
 @app.post("/api/predict", tags=["Prediction"], summary="Predict a single protein or CDS sequence")
 @app.post("/predict", include_in_schema=False)
-def predict_endpoint(req: PredictRequest, background_tasks: BackgroundTasks):
+def predict_endpoint(req: PredictRequest, request: Request, background_tasks: BackgroundTasks):
+    client_ip = _get_client_ip(request)
+    _check_rate_limit(client_ip, "predict", max_calls=60, window_s=60)
     seq = re.sub(r"\s+", "", req.sequence)
     if not seq:
         raise HTTPException(400, "Empty sequence provided.")
+    email_val = _clean_header_value(req.email, 254) if req.email and req.email.strip() else ""
+    if email_val:
+        if not _EMAIL_RE.match(email_val):
+            raise HTTPException(400, "Please provide a valid email address.")
+        _check_rate_limit(client_ip, "email_dispatch", max_calls=5, window_s=600)
     try:
         res = predict_sequence(
             seq,
@@ -1152,13 +1236,14 @@ def predict_endpoint(req: PredictRequest, background_tasks: BackgroundTasks):
             mode=req.mode or "full",
             input_type=req.input_type or "auto",
         )
-        if req.email and req.email.strip():
-            background_tasks.add_task(send_results_email_task, req.email.strip(), [res])
+        if email_val:
+            background_tasks.add_task(send_results_email_task, email_val, [res])
         return res
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception as e:
-        raise HTTPException(500, f"Prediction error: {e}")
+        print(f"  ❌ Prediction error: {e}")
+        raise HTTPException(500, "Internal prediction error while processing sequence.")
 
 
 def _finalize_batch_job_payload(job_id: str, results: List[Dict[str, Any]], elapsed_s: float):
@@ -1195,10 +1280,12 @@ def _run_async_batch_job(job_id: str, records, threshold, mode, input_type, emai
             pass
 
     try:
-        results, _ = predict_sequence_batch(records, threshold=threshold, mode=mode, input_type=input_type, progress_cb=_on_progress)
-        job_data = _finalize_batch_job_payload(job_id, results, time.time() - t0)
+        with _ASYNC_JOB_SEMAPHORE:
+            results, _ = predict_sequence_batch(records, threshold=threshold, mode=mode, input_type=input_type, progress_cb=_on_progress)
+            job_data = _finalize_batch_job_payload(job_id, results, time.time() - t0)
     except Exception as exc:
-        job_data = {"job_id": job_id, "status": "failed", "error": str(exc), "total": len(records), "processed": 0, "results": []}
+        print(f"  ❌ Async batch job {job_id} failed: {exc}")
+        job_data = {"job_id": job_id, "status": "failed", "error": "Batch screening failed due to an internal processing error.", "total": len(records), "processed": 0, "results": []}
     with open(job_file, "w", encoding="utf-8") as f:
         json.dump(job_data, f)
     if email and job_data.get("status") == "finished":
@@ -1207,21 +1294,27 @@ def _run_async_batch_job(job_id: str, records, threshold, mode, input_type, emai
 
 @app.post("/api/batch", tags=["Prediction"], summary="Batch FASTA screening (up to 50,000 sequences)")
 @app.post("/batch", include_in_schema=False)
-def batch_predict_endpoint(req: BatchRequest, background_tasks: BackgroundTasks):
+def batch_predict_endpoint(req: BatchRequest, request: Request, background_tasks: BackgroundTasks):
+    client_ip = _get_client_ip(request)
+    _check_rate_limit(client_ip, "batch", max_calls=15, window_s=600)
     if meta_lr_model is None:
-        raise HTTPException(503, f"Production model unavailable: {MODEL_LOAD_ERROR or 'not loaded'}")
-    _prune_old_jobs(max_age_days=7)
+        raise HTTPException(503, "Production model is currently unavailable.")
+    _prune_old_jobs(max_age_days=7, max_files=250)
     records = parse_fasta_text(req.fasta)
     if not records:
         raise HTTPException(400, "No valid FASTA records found in input.")
     if len(records) > 50000:
         raise HTTPException(400, "Maximum batch size exceeded (50,000 max).")
 
-    job_id = f"pg_job_{uuid.uuid4().hex[:10]}"
+    job_id = f"pg_job_{uuid.uuid4().hex[:16]}"
     job_file = JOBS_DIR / f"{job_id}.json"
     in_type = req.input_type or "auto"
     mode_val = req.mode or "full"
-    email_val = req.email.strip() if req.email and req.email.strip() else ""
+    email_val = _clean_header_value(req.email, 254) if req.email and req.email.strip() else ""
+    if email_val:
+        if not _EMAIL_RE.match(email_val):
+            raise HTTPException(400, "Please provide a valid email address.")
+        _check_rate_limit(client_ip, "email_dispatch", max_calls=5, window_s=600)
 
     if bool(req.async_mode) or len(records) > 1000:
         with open(job_file, "w", encoding="utf-8") as f:
@@ -1448,9 +1541,9 @@ def send_results_email_task(email: str, results: List[Dict[str, Any]]):
 
 @app.post("/api/send-results", tags=["Server & Support"], summary="Email CSV report for a completed job")
 def send_results_endpoint(req: SendResultsRequest, request: Request, background_tasks: BackgroundTasks):
-    client_ip = (request.headers.get("x-forwarded-for", "").split(",")[0].strip()) or (request.client.host if request.client else "unknown")
+    client_ip = _get_client_ip(request)
     _check_rate_limit(client_ip, "send_results", max_calls=5, window_s=600)
-    email = (req.email or "").strip()
+    email = _clean_header_value(req.email, 254)
     if not _EMAIL_RE.match(email):
         raise HTTPException(400, "Please provide a valid email address.")
     if not req.job_id or not _JOB_ID_RE.match(req.job_id):
@@ -1473,15 +1566,15 @@ def send_results_endpoint(req: SendResultsRequest, request: Request, background_
 
 @app.post("/api/contact", tags=["Server & Support"], summary="Submit a user inquiry to LGI, BRIC-CDFD")
 def contact_endpoint(req: ContactRequest, request: Request, background_tasks: BackgroundTasks):
-    client_ip = (request.headers.get("x-forwarded-for", "").split(",")[0].strip()) or (request.client.host if request.client else "unknown")
+    client_ip = _get_client_ip(request)
     _check_rate_limit(client_ip, "contact", max_calls=5, window_s=600)
-    email = (req.email or "").strip()
+    email = _clean_header_value(req.email, 254)
     if not _EMAIL_RE.match(email):
         raise HTTPException(400, "Please provide a valid email address.")
-    first_name = (req.first_name or "").strip()
-    last_name = (req.last_name or "").strip()
-    institution = (req.institution or req.affiliation or "").strip()
-    subject = (req.subject or "PhytoGuardDL Inquiry").strip()[:200]
+    first_name = _clean_header_value(req.first_name, 80)
+    last_name = _clean_header_value(req.last_name, 80)
+    institution = _clean_header_value(req.institution or req.affiliation or "", 160)
+    subject = _clean_header_value(req.subject or "PhytoGuardDL Inquiry", 200) or "PhytoGuardDL Inquiry"
     message = (req.message or "").strip()[:5000]
     if not first_name or not message:
         raise HTTPException(400, "First name and message are required.")
@@ -1578,7 +1671,8 @@ _ACCESSION_ALIASES = {
 
 
 @app.post("/api/fetch-accessions", tags=["Prediction"], summary="Resolve TAIR, UniProtKB, or NCBI protein accessions to FASTA")
-def fetch_accessions_endpoint(req: FetchAccessionsRequest):
+def fetch_accessions_endpoint(req: FetchAccessionsRequest, request: Request):
+    _check_rate_limit(_get_client_ip(request), "fetch_accessions", max_calls=20, window_s=600)
     import urllib.request, urllib.parse
     raw_ids = [re.sub(r"[^A-Za-z0-9_.-]", "", x.strip()) for x in (req.accessions or []) if x and x.strip()]
     raw_ids = list(dict.fromkeys([x for x in raw_ids if len(x) >= 2]))[:50]
@@ -1667,15 +1761,19 @@ class ReportExportRequest(BaseModel):
 
 
 @app.post("/api/report/pdf", tags=["Reports & Downloads"], summary="Generate Vector PDF analysis dossier")
-def export_pdf_report_endpoint(req: ReportExportRequest):
+def export_pdf_report_endpoint(req: ReportExportRequest, request: Request):
+    _check_rate_limit(_get_client_ip(request), "report_export", max_calls=30, window_s=600)
     payload = req.model_dump() if hasattr(req, "model_dump") else req.dict()
     if not payload.get("result") and not payload.get("results"):
         raise HTTPException(400, "Provide a single 'result' or cohort 'results' payload.")
+    if isinstance(payload.get("results"), list) and len(payload["results"]) > 5000:
+        payload["results"] = payload["results"][:5000]
     try:
         pdf_bytes = generate_pdf_report_bytes(payload)
     except Exception as exc:
-        raise HTTPException(500, f"PDF generation failed: {exc}")
-    safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", req.filename or "phytoguarddl_report")
+        print(f"  ❌ PDF generation failed: {exc}")
+        raise HTTPException(500, "Failed to generate PDF report.")
+    safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", req.filename or "phytoguarddl_report")[:100]
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -1684,15 +1782,19 @@ def export_pdf_report_endpoint(req: ReportExportRequest):
 
 
 @app.post("/api/report/html", tags=["Reports & Downloads"], summary="Generate standalone printable HTML dossier")
-def export_html_report_endpoint(req: ReportExportRequest):
+def export_html_report_endpoint(req: ReportExportRequest, request: Request):
+    _check_rate_limit(_get_client_ip(request), "report_export", max_calls=30, window_s=600)
     payload = req.model_dump() if hasattr(req, "model_dump") else req.dict()
     if not payload.get("result") and not payload.get("results"):
         raise HTTPException(400, "Provide a single 'result' or cohort 'results' payload.")
+    if isinstance(payload.get("results"), list) and len(payload["results"]) > 5000:
+        payload["results"] = payload["results"][:5000]
     try:
         html_doc = generate_html_report(payload)
     except Exception as exc:
-        raise HTTPException(500, f"HTML report generation failed: {exc}")
-    safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", req.filename or "phytoguarddl_report")
+        print(f"  ❌ HTML report generation failed: {exc}")
+        raise HTTPException(500, "Failed to generate HTML report.")
+    safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", req.filename or "phytoguarddl_report")[:100]
     return Response(
         content=html_doc,
         media_type="text/html; charset=utf-8",
