@@ -113,7 +113,7 @@ def _extract_db_links(name: str) -> List[tuple]:
     rice_rap_m = re.search(r"(Os\d{2}g\d{7})", nm, re.I)
     rice_loc_m = re.search(r"(LOC_Os\d{2}g\d{5})", nm, re.I)
     refseq_m = re.search(r"\b((?:NP|XP|WP|NM|XM|NC|NR|XR)_\d+(?:\.\d+)?)\b", nm, re.I)
-    crop_m = re.search(r"\b(TraesCS[A-Za-z0-9]+|Zm00001[a-z]+\d+|Solyc\d{2}g\d+|Glyma\.\d{2}G\d+|Sobic\.\d{3}G\d+|HORVU[A-Za-z0-9.]+|AHYPO_\d+)\b", nm, re.I)
+    crop_m = re.search(r"(TraesCS[A-Za-z0-9]+|Zm00001[a-z]+\d+|Solyc\d{2}g\d+|Glyma\.\d{2}G\d+|Sobic\.\d{3}G\d+|HORVU[A-Za-z0-9.]+|AHYPO_\d+)", nm, re.I)
     uni_m = sp_m or re.search(r"\b([OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9](?:[A-Z][A-Z0-9]{2}[0-9]){1,2})\b", nm, re.I)
     tair = tair_m.group(1).upper() if tair_m else None
     rice = rice_rap_m.group(1) if rice_rap_m else (rice_loc_m.group(1) if rice_loc_m else None)

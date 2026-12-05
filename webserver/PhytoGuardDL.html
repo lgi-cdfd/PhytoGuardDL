@@ -1769,7 +1769,7 @@ function resolvePlantDbRefs(name){
   const riceRapM=nm.match(/(Os\d{2}g\d{7})/i);
   const riceLocM=nm.match(/(LOC_Os\d{2}g\d{5})/i);
   const refseqM=nm.match(/\b((?:NP|XP|WP|NM|XM|NC|NR|XR)_\d+(?:\.\d+)?)\b/i);
-  const cropM=nm.match(/\b(TraesCS[A-Za-z0-9]+|Zm00001[a-z]+\d+|Solyc\d{2}g\d+|Glyma\.\d{2}G\d+|Sobic\.\d{3}G\d+|HORVU[A-Za-z0-9.]+|AHYPO_\d+)\b/i);
+  const cropM=nm.match(/(TraesCS[A-Za-z0-9]+|Zm00001[a-z]+\d+|Solyc\d{2}g\d+|Glyma\.\d{2}G\d+|Sobic\.\d{3}G\d+|HORVU[A-Za-z0-9.]+|AHYPO_\d+)/i);
   const uniM=spM||nm.match(/\b([OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9](?:[A-Z][A-Z0-9]{2}[0-9]){1,2})\b/i);
   const tair=tairM?tairM[1].toUpperCase():null;
   const rice=riceRapM?riceRapM[1]:(riceLocM?riceLocM[1]:null);
