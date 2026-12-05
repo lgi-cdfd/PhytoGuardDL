@@ -955,6 +955,8 @@ async def add_security_headers(request: Request, call_next):
     response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if request.headers.get("x-forwarded-proto", "").lower() == "https" or request.url.scheme == "https":
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     if request.url.path not in ("/docs", "/redoc"):
         response.headers.setdefault(
             "Content-Security-Policy",
@@ -1840,4 +1842,4 @@ if __name__ == "__main__":
     print(f"OpenAPI Docs  : http://{args.host}:{args.port}/docs")
     print("=" * 70)
 
-    uvicorn.run(app, host=args.host, port=args.port)
+    uvicorn.run(app, host=args.host, port=args.port, server_header=False)
