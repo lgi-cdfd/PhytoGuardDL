@@ -144,8 +144,20 @@ def _extract_db_links(name: str) -> List[tuple]:
         plants_url = f"https://plants.ensembl.org/Arabidopsis_thaliana/Gene/Summary?g={quote(tair, safe='')}"
     elif rice_rap_m:
         plants_url = f"https://plants.ensembl.org/Oryza_sativa/Gene/Summary?g={quote(rice_rap_m.group(1), safe='')}"
+    elif crop and re.match(r"^TraesCS", crop, re.I):
+        plants_url = f"https://plants.ensembl.org/Triticum_aestivum/Gene/Summary?g={quote(crop, safe='')}"
+    elif crop and re.match(r"^Zm00001", crop, re.I):
+        plants_url = f"https://plants.ensembl.org/Zea_mays/Gene/Summary?g={quote(crop, safe='')}"
+    elif crop and re.match(r"^Solyc", crop, re.I):
+        plants_url = f"https://plants.ensembl.org/Solanum_lycopersicum/Gene/Summary?g={quote(crop, safe='')}"
+    elif crop and re.match(r"^Glyma\.", crop, re.I):
+        plants_url = f"https://plants.ensembl.org/Glycine_max/Gene/Summary?g={quote(crop, safe='')}"
+    elif crop and re.match(r"^Sobic\.", crop, re.I):
+        plants_url = f"https://plants.ensembl.org/Sorghum_bicolor/Gene/Summary?g={quote(crop, safe='')}"
+    elif crop and re.match(r"^HORVU", crop, re.I):
+        plants_url = f"https://plants.ensembl.org/Hordeum_vulgare/Gene/Summary?g={quote(crop, safe='')}"
     else:
-        plants_url = f"https://www.ensembl.org/search?q={s_enc}"
+        plants_url = f"https://www.ebi.ac.uk/ebisearch/search?db=ensemblGenomes_gene&query={s_enc}"
     links.append((f"Ensembl Plants ({search_tok})", plants_url))
     if uni:
         links.append((f"AlphaFold 3D ({uni})", f"https://alphafold.ebi.ac.uk/entry/{quote(uni, safe='')}"))
