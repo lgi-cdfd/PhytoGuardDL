@@ -2115,10 +2115,57 @@ async function downloadServerReport(fmt, scope, btn){
 }
 
 const EXPORT_COLS_33=['name','length','prediction','biological_axis','tier1_breeding_priority','confidence','ensemble_score','threshold','mlp_score','xgboost_score','hgb_score','extratrees_score','rf_score','prob_biotic_defense','prob_abiotic_stress','prob_dual_crosstalk','phase2_functional_class','subcellular_localization','signal_peptide','tm_helices','phytohormone_pathway','locus_domain_coordinates','go_terms','kegg_pathways','pfam_domains','recommended_validation_assay','mw_kda','theoretical_pi','gravy','charge_ph7','aliphatic_index','aromaticity','cys_pct'];
-function buildRow(r, sep=','){const p2=r.phase2||{},axp=p2.axis_probabilities||{},props=r.properties||{};const doms=(p2.domain_locations||[]).map(d=>`${d.domain_name}(${d.start_res}-${d.end_res})`).join('; ')||'None';return [r.name,r.length||0,r.prediction||'N/A',r.biological_axis||'Basal Control',isTier1(r)?'Tier-1 (5/5)':'Standard',r.confidence||'N/A',(r.ensemble_score||0).toFixed(4),(r.threshold||0.3731).toFixed(4),(r.mlp_score||0).toFixed(4),(r.xgboost_score||0).toFixed(4),(r.hgb_score||0).toFixed(4),getEtScore(r).toFixed(4),(r.rf_score||0).toFixed(4),(axp['Biotic Defense']||0).toFixed(4),(axp['Abiotic Stress']||0).toFixed(4),(axp['Dual Crosstalk']||0).toFixed(4),p2.phase2_class||'Basal / Housekeeping',p2.subcellular_localization||'N/A',p2.signal_peptide||'None',p2.tm_helices||'0 TM',p2.phytohormone_pathway||'N/A',doms,(p2.go_terms||[]).join('; ')||'None',(p2.kegg_pathways||[]).join('; ')||'None',(p2.pfam_domains||[]).join('; ')||'None',p2.recommended_assay||'N/A',props.mw_kda??'',props.pi_est??'',props.gravy??'',props.charge_ph7??'',props.aliphatic_index??'',props.aromaticity??'',props.cys_pct??''].map(v=>`"${String(v??'').replace(/"/g,'""')}"`).join(sep);}
-function downloadSingle(fmt){if(!_singleResult)return;if(fmt==='json')return triggerDownload(JSON.stringify(_singleResult,null,2),'application/json',`${_singleResult.name}.json`);const sep=fmt==='tsv'?'\t':',';triggerDownload(EXPORT_COLS_33.join(sep)+'\n'+buildRow(_singleResult,sep),'text/plain',`${_singleResult.name}.${fmt}`);}
-function downloadBatch(fmt){if(!_batchResults.length)return;if(fmt==='json')return triggerDownload(JSON.stringify(_batchResults,null,2),'application/json','phytoguarddl_batch.json');if(fmt==='fasta')return triggerDownload(_batchResults.filter(r=>axisStyle(r).isPos).map(r=>`>${r.name}|${r.biological_axis}|${(r.ensemble_score||0).toFixed(4)}\n${r.sequence||''}`).join('\n'),'text/plain','phytoguarddl_positives.fasta');if(fmt==='tier1_tsv'){const t1=_batchResults.filter(r=>axisStyle(r,window._batchLiveThr).isPos&&isTier1(r,window._batchLiveThr));if(!t1.length){showToast('No Tier-1 candidates at active threshold','info');return;}return triggerDownload(EXPORT_COLS_33.join('\t')+'\n'+t1.map(r=>buildRow(r,'\t')).join('\n'),'text/tab-separated-values','phytoguarddl_tier1_candidates.tsv');}const sep=fmt==='tsv'?'\t':',';triggerDownload(EXPORT_COLS_33.join(sep)+'\n'+_batchResults.filter(r=>!isInvalidRec(r)).map(r=>buildRow(r,sep)).join('\n'),'text/plain',`phytoguarddl_batch.${fmt}`);}
-function triggerDownload(c,m,f){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([c],{type:m}));a.download=f;a.click();}
+function _safeFileStem(name){return String(name||'phytoguarddl_query').replace(/[^A-Za-z0-9_.-]/g,'_').replace(/_+/g,'_').slice(0,80)||'phytoguarddl_query';}
+function buildRow(r, sep=',', thrOverride=null){
+  const p2=r.phase2||{},axp=p2.axis_probabilities||{},props=r.properties||{};
+  const thr=thrOverride!==null?thrOverride:(r.threshold||0.3731);
+  const st=axisStyle(r,thr);
+  const doms=(p2.domain_locations||[]).map(d=>`${d.domain_name}(${d.start_res}-${d.end_res})`).join('; ')||'None';
+  const vals=[
+    r.name||'query',r.length||0,r.prediction||'N/A',r.biological_axis||'Basal Control',
+    (st.isPos&&isTier1(r,thr))?'Tier-1 (5/5)':'Standard',r.confidence||'N/A',
+    Number(r.ensemble_score||0).toFixed(4),Number(thr).toFixed(4),
+    Number(r.mlp_score||0).toFixed(4),Number(r.xgboost_score||0).toFixed(4),
+    Number(r.hgb_score??r.xgboost_score??0).toFixed(4),getEtScore(r).toFixed(4),
+    Number(r.rf_score||0).toFixed(4),Number(axp['Biotic Defense']||0).toFixed(4),
+    Number(axp['Abiotic Stress']||0).toFixed(4),Number(axp['Dual Crosstalk']||0).toFixed(4),
+    p2.phase2_class||'Basal / Housekeeping',p2.subcellular_localization||'N/A',
+    p2.signal_peptide||'None',p2.tm_helices||'0 TM',p2.phytohormone_pathway||'N/A',
+    doms,(p2.go_terms||[]).join('; ')||'None',(p2.kegg_pathways||[]).join('; ')||'None',
+    (p2.pfam_domains||[]).join('; ')||'None',p2.recommended_assay||'N/A',
+    props.mw_kda??'',props.pi_est??'',props.gravy??'',props.charge_ph7??'',
+    props.aliphatic_index??'',props.aromaticity??'',props.cys_pct??''
+  ];
+  if(sep==='\t') return vals.map(v=>String(v??'').replace(/[\t\r\n]+/g,' ').trim()).join('\t');
+  return vals.map(v=>`"${String(v??'').replace(/[\r\n]+/g,' ').replace(/"/g,'""')}"`).join(',');
+}
+function downloadSingle(fmt){
+  if(!_singleResult){showToast('Run a prediction first','error');return;}
+  const stem=_safeFileStem(_singleResult.name);
+  if(fmt==='json')return triggerDownload(JSON.stringify(_singleResult,null,2),'application/json;charset=utf-8',`${stem}.json`);
+  const isTsv=fmt==='tsv',sep=isTsv?'\t':',',mime=isTsv?'text/tab-separated-values;charset=utf-8':'text/csv;charset=utf-8';
+  triggerDownload(EXPORT_COLS_33.join(sep)+'\n'+buildRow(_singleResult,sep)+'\n',mime,`${stem}.${fmt}`);
+}
+function downloadBatch(fmt){
+  if(!_batchResults.length){showToast('Run a cohort prediction first','error');return;}
+  const thr=window._batchLiveThr||_preThreshold||0.3731;
+  if(fmt==='json')return triggerDownload(JSON.stringify(_batchResults,null,2),'application/json;charset=utf-8','phytoguarddl_cohort.json');
+  if(fmt==='fasta'){
+    const pos=_batchResults.filter(r=>!isInvalidRec(r)&&axisStyle(r,thr).isPos);
+    if(!pos.length){showToast('No positive candidates at active threshold','info');return;}
+    return triggerDownload(pos.map(r=>`>${r.name}|${r.biological_axis||'Stress_Defense'}|${Number(r.ensemble_score||0).toFixed(4)}\n${r.sequence||''}`).join('\n')+'\n','text/plain;charset=utf-8','phytoguarddl_positives.fasta');
+  }
+  if(fmt==='tier1_tsv'){
+    const t1=_batchResults.filter(r=>!isInvalidRec(r)&&axisStyle(r,thr).isPos&&isTier1(r,thr));
+    if(!t1.length){showToast('No Tier-1 candidates at active threshold','info');return;}
+    return triggerDownload(EXPORT_COLS_33.join('\t')+'\n'+t1.map(r=>buildRow(r,'\t',thr)).join('\n')+'\n','text/tab-separated-values;charset=utf-8','phytoguarddl_tier1_candidates.tsv');
+  }
+  const valid=_batchResults.filter(r=>!isInvalidRec(r));
+  if(!valid.length){showToast('No valid prediction rows to export','info');return;}
+  const isTsv=fmt==='tsv',sep=isTsv?'\t':',',mime=isTsv?'text/tab-separated-values;charset=utf-8':'text/csv;charset=utf-8';
+  triggerDownload(EXPORT_COLS_33.join(sep)+'\n'+valid.map(r=>buildRow(r,sep,thr)).join('\n')+'\n',mime,`phytoguarddl_cohort.${fmt}`);
+}
+function triggerDownload(c,m,f){const url=URL.createObjectURL(new Blob([c],{type:m}));const a=document.createElement('a');a.href=url;a.download=f;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);}
 
 function openFigureModal(custom){_currentFigData=custom||_singleResult||_batchResults[0];if(!_currentFigData){showToast('Run a prediction first','error');return;}openModal('figModal');renderCurrentFigure();}
 const BENCH_FIGS={
