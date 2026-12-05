@@ -120,9 +120,16 @@ def _extract_db_links(name: str) -> List[tuple]:
         links.append((f"UniProtKB ({uni})", f"https://www.uniprot.org/uniprotkb/{quote(uni, safe='')}/entry"))
     else:
         links.append((f"UniProtKB ({q})", f"https://www.uniprot.org/uniprotkb?query={q_enc}+AND+taxonomy_id:33090"))
+    rice_m = re.search(r"(Os\d{2}g\d{7})", nm, re.I)
+    rice = rice_m.group(1) if rice_m else None
     if tair:
         links.append((f"TAIR ({tair})", f"https://www.arabidopsis.org/locus?name={quote(tair, safe='')}"))
-    links.append((f"Ensembl Plants ({tair or gene})", f"https://plants.ensembl.org/Multi/Search/Results?q={quote(tair or gene, safe='')};site=ensembl"))
+        plants_url = f"https://plants.ensembl.org/Arabidopsis_thaliana/Gene/Summary?g={quote(tair, safe='')}"
+    elif rice:
+        plants_url = f"https://plants.ensembl.org/Oryza_sativa/Gene/Summary?g={quote(rice, safe='')}"
+    else:
+        plants_url = f"https://www.ensembl.org/search?q={quote(gene, safe='')}"
+    links.append((f"Ensembl Plants ({tair or rice or gene})", plants_url))
     if uni:
         links.append((f"AlphaFold 3D ({uni})", f"https://alphafold.ebi.ac.uk/entry/{quote(uni, safe='')}"))
     else:

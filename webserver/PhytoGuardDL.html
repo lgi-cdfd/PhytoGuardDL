@@ -1770,12 +1770,15 @@ function resolvePlantDbRefs(name){
   const tair=tairM?tairM[1].toUpperCase():null;
   const gene=(nm.split(/[\s|_]+/).find(Boolean)||'query').replace(/^>/,'');
   const uni=(uniM?uniM[1].toUpperCase():null)||_KNOWN_UNIPROT_MAP[tair||'']||_KNOWN_UNIPROT_MAP[gene.toUpperCase()]||null;
-  const q=uni||tair||gene;
+  const riceM=nm.match(/(Os\d{2}g\d{7})/i);
+  const rice=riceM?riceM[1]:null;
+  const q=uni||tair||rice||gene;
+  const plantsUrl=tair?`https://plants.ensembl.org/Arabidopsis_thaliana/Gene/Summary?g=${encodeURIComponent(tair)}`:rice?`https://plants.ensembl.org/Oryza_sativa/Gene/Summary?g=${encodeURIComponent(rice)}`:`https://www.ensembl.org/search?q=${encodeURIComponent(gene)}`;
   return {
     tair,uni,gene,q,
-    uniprotUrl:uni?`https://www.uniprot.org/uniprotkb/${encodeURIComponent(uni)}/entry`:`https://www.uniprot.org/uniprotkb?query=${encodeURIComponent(tair||gene)}+AND+taxonomy_id:33090`,
+    uniprotUrl:uni?`https://www.uniprot.org/uniprotkb/${encodeURIComponent(uni)}/entry`:`https://www.uniprot.org/uniprotkb?query=${encodeURIComponent(tair||rice||gene)}+AND+taxonomy_id:33090`,
     tairUrl:tair?`https://www.arabidopsis.org/locus?name=${encodeURIComponent(tair)}`:null,
-    plantsUrl:`https://plants.ensembl.org/Multi/Search/Results?q=${encodeURIComponent(tair||gene)};site=ensembl`,
+    plantsUrl,
     afUrl:uni?`https://alphafold.ebi.ac.uk/entry/${encodeURIComponent(uni)}`:`https://alphafold.ebi.ac.uk/search/text/${encodeURIComponent(tair||gene)}`,
     stringUrl:`https://string-db.org/cgi/network?identifiers=${encodeURIComponent(tair||gene)}`,
     ncbiGeneUrl:`https://www.ncbi.nlm.nih.gov/gene/?term=${encodeURIComponent(tair||gene)}`,
