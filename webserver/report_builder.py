@@ -113,7 +113,7 @@ def _extract_db_links(name: str) -> List[tuple]:
     rice_rap_m = re.search(r"(Os\d{2}g\d{7})", nm, re.I)
     rice_loc_m = re.search(r"(LOC_Os\d{2}g\d{5})", nm, re.I)
     refseq_m = re.search(r"\b((?:NP|XP|WP|NM|XM|NC|NR|XR)_\d+(?:\.\d+)?)\b", nm, re.I)
-    crop_m = re.search(r"(TraesCS[A-Za-z0-9]+|Zm00001[a-z]+\d+|Solyc\d{2}g\d+|Glyma\.\d{2}G\d+|Sobic\.\d{3}G\d+|HORVU[A-Za-z0-9.]+|AHYPO_\d+)", nm, re.I)
+    crop_m = re.search(r"(TraesCS[A-Za-z0-9]+|Zm00001[a-z]+\d+|Solyc\d{2}g\d+|Glyma\.\d{2}G\d+|Sobic\.\d{3}G\d+|HORVU[A-Za-z0-9.]+)", nm, re.I)
     uni_m = sp_m or re.search(r"\b([OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9](?:[A-Z][A-Z0-9]{2}[0-9]){1,2})\b", nm, re.I)
     tair = tair_m.group(1).upper() if tair_m else None
     rice = rice_rap_m.group(1) if rice_rap_m else (rice_loc_m.group(1) if rice_loc_m else None)
@@ -123,11 +123,14 @@ def _extract_db_links(name: str) -> List[tuple]:
     gene = sp_m.group(2) if sp_m else re.sub(r"\.\d+$", "", (refseq or rice or crop or raw_tok.split("_")[0] or raw_tok))
     uni = (uni_m.group(1).upper() if uni_m else None) or _KNOWN_UNIPROT.get(tair or "") or _KNOWN_UNIPROT.get(gene.upper())
     search_tok = tair or refseq or rice or crop or uni or gene
-    is_generic = (not uni and not tair and not refseq and not rice and not crop and bool(re.match(r"^(?:query|seq|sequence|protein|unnamed|test)(?:[_-]?\d+)?$", raw_tok, re.I)))
-    if is_generic:
+    has_public_id = bool(uni or tair or refseq or rice or crop)
+    if not has_public_id:
         return [
-            ("NCBI BLASTp", "https://blast.ncbi.nlm.nih.gov/Blast.cgi?PROGRAM=blastp&PAGE_TYPE=BlastSearch"),
+            ("NCBI Plant BLASTp", "https://blast.ncbi.nlm.nih.gov/Blast.cgi?PROGRAM=blastp&PAGE_TYPE=BlastSearch&DATABASE=nr&ENTREZ_QUERY=txid33090%5BORGN%5D"),
             ("NCBI CDD", "https://www.ncbi.nlm.nih.gov/Structure/cdd/wrpsb.cgi"),
+            ("UniProt BLAST", "https://www.uniprot.org/blast"),
+            ("Foldseek / AlphaFold 3D", "https://search.foldseek.com/search"),
+            ("Phytozome (150+ Plants)", "https://phytozome-next.jgi.doe.gov/blast-search"),
             ("InterProScan", "https://www.ebi.ac.uk/interpro/search/sequence/"),
         ]
     s_enc = quote(search_tok, safe="")
