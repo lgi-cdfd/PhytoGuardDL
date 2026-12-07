@@ -130,7 +130,7 @@ def _extract_db_links(name: str) -> List[tuple]:
             ("NCBI CDD", "https://www.ncbi.nlm.nih.gov/Structure/cdd/wrpsb.cgi"),
             ("UniProt BLAST", "https://www.uniprot.org/blast"),
             ("Foldseek / AlphaFold 3D", "https://search.foldseek.com/search"),
-            ("Phytozome (150+ Plants)", "https://phytozome-next.jgi.doe.gov/blast-search"),
+            ("Gramene Plants BLAST", "https://ensembl.gramene.org/Tools/Blast"),
             ("InterProScan", "https://www.ebi.ac.uk/interpro/search/sequence/"),
         ]
     s_enc = quote(search_tok, safe="")
