@@ -1365,7 +1365,7 @@ docker run -p 8000:8000 phytoguarddl</pre>
 
 <footer>
   <div class="footer-inner">
-    <div><strong style="color:var(--maroon-900);font-family:var(--ff-serif);">PhytoGuardDL</strong> &copy; 2026 LGI, BRIC-CDFD · Open-Access Plant Stress, Immunity &amp; Crosstalk Web Server · MIT License</div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><strong style="color:var(--maroon-900);font-family:var(--ff-serif);">PhytoGuardDL</strong> &copy; 2026 LGI, BRIC-CDFD · Open-Access Plant Stress, Immunity &amp; Crosstalk Web Server · MIT License <span id="footerHealthPill" class="pill-tag" style="background:var(--maroon-soft);color:var(--maroon-700);border:1px solid var(--maroon-bd);font-size:.66rem;">Checking server...</span></div>
     <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;"><a href="/prediction" onclick="navigateTo('predict');return false;">Predict</a><a href="/methods" onclick="navigateTo('methods');return false;">Methods</a><a href="/validation" onclick="navigateTo('validation');return false;">Benchmarks</a><a href="/guide" onclick="navigateTo('guide');return false;">Documentation</a><a href="/docs" target="_blank" rel="noopener">API Docs ↗</a><a href="javascript:void(0)" onclick="openModal('privacyModal')">Privacy</a></div>
   </div>
   <div class="footer-telemetry-bar" style="max-width:1280px;margin:12px auto 0 auto;">
@@ -2839,6 +2839,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   const o=window.location.origin;
   ['cliOrigin','cliOrigin2','cliOrigin3','cliOrigin4','guideOrigin1','guideOrigin2','guideOrigin3'].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent=o;});
   initTelemetry();
+  fetch('/health').then(r=>r.json()).then(h=>{const p=document.getElementById('footerHealthPill');if(p&&h.status==='online')p.textContent=`Online · 496-D Engine · t=${h.threshold}`;else if(p)p.textContent='Offline';}).catch(()=>{const p=document.getElementById('footerHealthPill');if(p)p.textContent='Status Unavailable';});
   selectCellModule('prr',document.querySelector('#cutawayTabs .cutaway-tab'));switchBenchFig('fig1',document.querySelector('#benchFigTabs .res-tab'));renderCanonicalPipelines();renderInteractiveGuideWalkthrough();renderHistory();
   const params=new URLSearchParams(window.location.search),job=params.get('job'),ex=params.get('example'),startPage=ROUTE_MAP[window.location.pathname]||'overview';
   if(job){fetch(`/api/job/${job}`).then(r=>r.json()).then(d=>{navigateTo('predict',false);renderBatchWorkbench(d,document.getElementById('resultsArea'));}).catch(()=>navigateTo(startPage,false));}

@@ -51,6 +51,7 @@ EMAIL_DIR = BASE_V2 / "webserver/email_results"
 CONTACT_DIR = BASE_V2 / "webserver/contact_messages"
 JOBS_DIR = BASE_V2 / "webserver/job_store"
 SAMPLE_FASTA_FILE = BASE_V2 / "examples/sample_proteins.fasta"
+SAMPLE_CDS_FILE = BASE_V2 / "examples/sample_cds_dreb1a.fasta"
 CLIENT_PY_FILE = BASE_V2 / "phytoguarddl_client.py"
 
 EMAIL_DIR.mkdir(parents=True, exist_ok=True)
@@ -1270,6 +1271,18 @@ def serve_sample_fasta_direct():
             filename="sample_proteins.fasta",
         )
     raise HTTPException(404, "sample_proteins.fasta not found")
+
+
+@app.get("/examples/sample_cds_dreb1a.fasta", include_in_schema=False)
+@app.get("/download/sample-cds", tags=["Reports & Downloads"], summary="Download curated DREB1A coding DNA (CDS) sample FASTA")
+def serve_sample_cds_direct():
+    if SAMPLE_CDS_FILE.exists():
+        return FileResponse(
+            str(SAMPLE_CDS_FILE),
+            media_type="text/plain; charset=utf-8",
+            filename="sample_cds_dreb1a.fasta",
+        )
+    raise HTTPException(404, "sample_cds_dreb1a.fasta not found")
 
 
 @app.get("/phytoguarddl_client.py", include_in_schema=False)
