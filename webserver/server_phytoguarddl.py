@@ -995,12 +995,6 @@ class FetchAccessionsRequest(BaseModel):
     accessions: List[str]
 
 
-class ExternalSubmitRequest(BaseModel):
-    tool: str
-    sequence: str
-    name: Optional[str] = "PhytoGuardDL_Query"
-
-
 class SendResultsRequest(BaseModel):
     email: str
     job_id: Optional[str] = None
@@ -1748,52 +1742,6 @@ def fetch_accessions_endpoint(req: FetchAccessionsRequest, request: Request):
         "resolved": resolved,
         "not_found": not_found,
     }
-
-
-@app.post("/api/external-submit", tags=["Prediction"], summary="Auto-submit a protein sequence to EMBL-EBI UniProtKB BLAST or InterProScan 5")
-def external_submit_endpoint(req: ExternalSubmitRequest, request: Request):
-    import urllib.request, urllib.parse
-    _check_rate_limit(_get_client_ip(request), "external_submit", max_calls=15, window_s=600)
-    tool = (req.tool or "").strip().lower()
-    if tool not in ("uniprot_blast", "interproscan"):
-        raise HTTPException(400, "Unsupported external tool. Choose 'uniprot_blast' or 'interproscan'.")
-    clean_seq = re.sub(r"[^A-Za-z]", "", req.sequence or "").upper()
-    if len(clean_seq) < 20 or len(clean_seq) > 10000:
-        raise HTTPException(400, "Sequence must be between 20 and 10,000 amino acids.")
-    clean_name = re.sub(r"[^A-Za-z0-9_.-]", "_", req.name or "PhytoGuardDL_Query")[:60] or "PhytoGuardDL_Query"
-    fasta = f">{clean_name}\n{clean_seq}"
-
-    if tool == "uniprot_blast":
-        api_url = "https://www.ebi.ac.uk/Tools/services/rest/ncbiblast/run"
-        form = {
-            "email": GMAIL_SENDER,
-            "title": clean_name,
-            "program": "blastp",
-            "stype": "protein",
-            "database": "uniprotkb_swissprot",
-            "sequence": fasta,
-        }
-        res_prefix = "https://www.ebi.ac.uk/jdispatcher/sss/ncbiblast/result/"
-    else:
-        api_url = "https://www.ebi.ac.uk/Tools/services/rest/iprscan5/run"
-        form = {
-            "email": GMAIL_SENDER,
-            "title": clean_name,
-            "sequence": fasta,
-        }
-        res_prefix = "https://www.ebi.ac.uk/jdispatcher/pfa/iprscan5/result/"
-
-    try:
-        data = urllib.parse.urlencode(form).encode("utf-8")
-        rq = urllib.request.Request(api_url, data=data, headers={"User-Agent": "PhytoGuardDL/1.0 (https://phytoguarddl.cdfd.org.in)"})
-        with urllib.request.urlopen(rq, timeout=25) as resp:
-            job_id = resp.read().decode("utf-8", errors="ignore").strip()
-        if not re.match(r"^[A-Za-z0-9_.-]{8,80}$", job_id):
-            raise ValueError("Unexpected job ID returned by EMBL-EBI.")
-        return {"job_id": job_id, "result_url": f"{res_prefix}{job_id}"}
-    except Exception as exc:
-        print(f"  ⚠️ EMBL-EBI {tool} submission error: {exc}")
-        raise HTTPException(502, "EMBL-EBI service is temporarily busy. Please try again shortly.")
 
 
 @app.get("/download/python-client", tags=["Reports & Downloads"], summary="Download standalone Python REST API client")
