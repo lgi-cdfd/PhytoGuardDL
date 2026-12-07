@@ -11,3 +11,4 @@ webserver/email_results/
 data/features_v2/
 .env
 .DS_Store
+webserver/usage_stats.json

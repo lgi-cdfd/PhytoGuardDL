@@ -120,6 +120,123 @@ def _prune_old_jobs(max_age_days: int = 7, max_files: int = 250) -> None:
         pass
 
 
+STATS_FILE = BASE_V2 / "webserver/usage_stats.json"
+_STATS_LOCK = threading.Lock()
+
+
+def _save_stats_unlocked(data: Dict[str, Any]) -> None:
+    tmp_path = STATS_FILE.with_suffix(".tmp")
+    tmp_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    tmp_path.replace(STATS_FILE)
+
+
+def _load_or_init_stats_unlocked() -> Dict[str, Any]:
+    today_key = datetime.datetime.now().strftime("%Y-%m-%d")
+    month_key = datetime.datetime.now().strftime("%Y-%m")
+    if STATS_FILE.exists():
+        try:
+            data = json.loads(STATS_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                data.setdefault("daily_sequences", {})
+                data.setdefault("monthly_sequences", {})
+                data.setdefault("daily_visitors", {})
+                data.setdefault("monthly_visitors", {})
+                data.setdefault("total_sequences", 0)
+                data.setdefault("total_jobs", 0)
+                data.setdefault("total_visitors", 0)
+                return data
+        except Exception:
+            pass
+    data = {
+        "daily_sequences": {},
+        "monthly_sequences": {},
+        "daily_visitors": {},
+        "monthly_visitors": {},
+        "total_sequences": 0,
+        "total_jobs": 0,
+        "total_visitors": 0,
+    }
+    try:
+        for fp in JOBS_DIR.glob("pg_job_*.json"):
+            try:
+                jd = json.loads(fp.read_text(encoding="utf-8"))
+                if jd.get("status") != "finished":
+                    continue
+                n_seq = int(jd.get("total") or len(jd.get("results") or []))
+                ts_str = str(jd.get("timestamp") or "")
+                d_key = ts_str[:10] if len(ts_str) >= 10 else datetime.datetime.fromtimestamp(fp.stat().st_mtime).strftime("%Y-%m-%d")
+                m_key = d_key[:7]
+                data["total_sequences"] += n_seq
+                data["total_jobs"] += 1
+                data["daily_sequences"][d_key] = data["daily_sequences"].get(d_key, 0) + n_seq
+                data["monthly_sequences"][m_key] = data["monthly_sequences"].get(m_key, 0) + n_seq
+            except Exception:
+                pass
+    except Exception:
+        pass
+    data["daily_sequences"].setdefault(today_key, 0)
+    data["monthly_sequences"].setdefault(month_key, 0)
+    try:
+        _save_stats_unlocked(data)
+    except Exception:
+        pass
+    return data
+
+
+def _metrics_snapshot(data: Dict[str, Any]) -> Dict[str, Any]:
+    today_key = datetime.datetime.now().strftime("%Y-%m-%d")
+    month_key = datetime.datetime.now().strftime("%Y-%m")
+    return {
+        "date": today_key,
+        "month": month_key,
+        "sequences_today": int(data.get("daily_sequences", {}).get(today_key, 0)),
+        "sequences_this_month": int(data.get("monthly_sequences", {}).get(month_key, 0)),
+        "sequences_total": int(data.get("total_sequences", 0)),
+        "jobs_total": int(data.get("total_jobs", 0)),
+        "visitors_today": int(data.get("daily_visitors", {}).get(today_key, 0)),
+        "visitors_this_month": int(data.get("monthly_visitors", {}).get(month_key, 0)),
+        "visitors_total": int(data.get("total_visitors", 0)),
+    }
+
+
+def get_usage_metrics() -> Dict[str, Any]:
+    with _STATS_LOCK:
+        return _metrics_snapshot(_load_or_init_stats_unlocked())
+
+
+def record_sequence_telemetry(seq_count: int, jobs_inc: int = 1) -> Dict[str, Any]:
+    today_key = datetime.datetime.now().strftime("%Y-%m-%d")
+    month_key = datetime.datetime.now().strftime("%Y-%m")
+    n = max(0, int(seq_count))
+    j = max(0, int(jobs_inc))
+    with _STATS_LOCK:
+        data = _load_or_init_stats_unlocked()
+        data["total_sequences"] = int(data.get("total_sequences", 0)) + n
+        data["total_jobs"] = int(data.get("total_jobs", 0)) + j
+        data["daily_sequences"][today_key] = int(data["daily_sequences"].get(today_key, 0)) + n
+        data["monthly_sequences"][month_key] = int(data["monthly_sequences"].get(month_key, 0)) + n
+        try:
+            _save_stats_unlocked(data)
+        except Exception:
+            pass
+        return _metrics_snapshot(data)
+
+
+def record_site_visit() -> Dict[str, Any]:
+    today_key = datetime.datetime.now().strftime("%Y-%m-%d")
+    month_key = datetime.datetime.now().strftime("%Y-%m")
+    with _STATS_LOCK:
+        data = _load_or_init_stats_unlocked()
+        data["total_visitors"] = int(data.get("total_visitors", 0)) + 1
+        data["daily_visitors"][today_key] = int(data["daily_visitors"].get(today_key, 0)) + 1
+        data["monthly_visitors"][month_key] = int(data["monthly_visitors"].get(month_key, 0)) + 1
+        try:
+            _save_stats_unlocked(data)
+        except Exception:
+            pass
+        return _metrics_snapshot(data)
+
+
 # Gmail Credentials (strictly via environment variables; never hardcode secrets)
 GMAIL_SENDER = os.getenv("GMAIL_USER", "akmlgi2021@gmail.com")
 GMAIL_PASSWORD = os.getenv("GMAIL_APP_PASSWORD", "")
@@ -1105,7 +1222,19 @@ def health():
         "max_batch_sequences": 50000,
         "async_queue_threshold": 1000,
         "cds_auto_translation": True,
+        **get_usage_metrics(),
     }
+
+
+@app.get("/api/metrics", tags=["Server & Support"], summary="Live server sequence & visitor telemetry")
+def metrics_endpoint():
+    return get_usage_metrics()
+
+
+@app.post("/api/metrics/visit", tags=["Server & Support"], summary="Record anonymous cookie-free site visit")
+def metrics_visit_endpoint(request: Request):
+    _check_rate_limit(_get_client_ip(request), "site_visit", max_calls=30, window_s=600)
+    return record_site_visit()
 
 
 LOGO_FILE = BASE_V2 / "webserver/cdfd-logo.png"
@@ -1238,6 +1367,7 @@ def predict_endpoint(req: PredictRequest, request: Request, background_tasks: Ba
             mode=req.mode or "full",
             input_type=req.input_type or "auto",
         )
+        record_sequence_telemetry(1, 1)
         if email_val:
             background_tasks.add_task(send_results_email_task, email_val, [res])
         return res
@@ -1290,6 +1420,8 @@ def _run_async_batch_job(job_id: str, records, threshold, mode, input_type, emai
         job_data = {"job_id": job_id, "status": "failed", "error": "Batch screening failed due to an internal processing error.", "total": len(records), "processed": 0, "results": []}
     with open(job_file, "w", encoding="utf-8") as f:
         json.dump(job_data, f)
+    if job_data.get("status") == "finished":
+        record_sequence_telemetry(job_data.get("total", 0), 1)
     if email and job_data.get("status") == "finished":
         send_results_email_task(email, job_data.get("results", []))
 
@@ -1339,6 +1471,7 @@ def batch_predict_endpoint(req: BatchRequest, request: Request, background_tasks
     job_data = _finalize_batch_job_payload(job_id, results, time.time() - t0)
     with open(job_file, "w", encoding="utf-8") as f:
         json.dump(job_data, f, indent=2)
+    record_sequence_telemetry(job_data.get("total", 0), 1)
 
     if email_val:
         background_tasks.add_task(send_results_email_task, email_val, results)

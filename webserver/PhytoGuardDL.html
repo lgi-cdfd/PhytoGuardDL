@@ -416,6 +416,20 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
   .nav-ext{display:none}
 }
 .skip-link{position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden}.skip-link:focus{position:fixed;left:12px;top:10px;width:auto;height:auto;z-index:2000;background:#581322;color:#fff;padding:8px 14px;border-radius:8px;font-weight:700;text-decoration:none;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.pg-marquee-bar{background:linear-gradient(90deg,#FFF5F6 0%,#FAF7F8 50%,#FFF5F6 100%);border-bottom:1px solid var(--border);height:34px;display:flex;align-items:center;overflow:hidden;font-family:var(--ff-mono);font-size:.72rem;color:var(--ink-700);max-width:100%}
+.pg-marquee-badge{background:var(--maroon-700);color:#fff;height:100%;padding:0 12px;display:inline-flex;align-items:center;gap:6px;font-weight:700;letter-spacing:.03em;flex-shrink:0;z-index:2;font-size:.67rem}
+.pg-live-dot{width:7px;height:7px;border-radius:50%;background:#FCA5A5;animation:pgPulseDot 1.6s ease-in-out infinite}
+@keyframes pgPulseDot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
+.pg-marquee-viewport{flex:1;min-width:0;overflow:hidden;position:relative;white-space:nowrap}
+.pg-marquee-track{display:inline-flex;align-items:center;gap:34px;padding-left:20px;width:max-content;animation:pgTicker 36s linear infinite}
+.pg-marquee-bar:hover .pg-marquee-track{animation-play-state:paused}
+@keyframes pgTicker{0%{transform:translateX(0)}100%{transform:translateX(-50%)}}
+@media(prefers-reduced-motion:reduce){.pg-marquee-track{animation:none}}
+.pg-tick-item{display:inline-flex;align-items:center;gap:6px}
+.pg-tick-val{color:var(--maroon-800);font-weight:700}
+.pg-tick-sep{color:var(--maroon-bd)}
+.footer-telemetry-bar{margin-top:12px;padding-top:11px;border-top:1px dashed var(--border);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;font-family:var(--ff-mono);font-size:.72rem;color:var(--ink-700)}
+.visitor-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;background:#FFF5F6;border:1px solid var(--maroon-bd);color:var(--maroon-800);font-weight:700}
 </style>
 </head>
 <body>
@@ -453,6 +467,19 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
     </div>
   </div>
 </nav>
+
+<div class="pg-marquee-bar" id="pgLiveMarquee" aria-label="Live server sequence analysis ticker">
+  <div class="pg-marquee-badge"><span class="pg-live-dot"></span>LIVE TELEMETRY</div>
+  <div class="pg-marquee-viewport">
+    <div class="pg-marquee-track" id="pgMarqueeTrack">
+      <span class="pg-tick-item">Sequences Analyzed Today: <strong class="pg-tick-val">Loading...</strong></span>
+      <span class="pg-tick-sep">|</span>
+      <span class="pg-tick-item">This Month: <strong class="pg-tick-val">Loading...</strong></span>
+      <span class="pg-tick-sep">|</span>
+      <span class="pg-tick-item">Site Visitors: <strong class="pg-tick-val">Loading...</strong></span>
+    </div>
+  </div>
+</div>
 
 <!-- ═══════════════════════════════════════════════════════════════════════ -->
 <!-- OVERVIEW — SCIENTIFIC LIGHT MAROON HERO + RESTORED GIF + TAXONOMY       -->
@@ -1341,6 +1368,17 @@ docker run -p 8000:8000 phytoguarddl</pre>
     <div><strong style="color:var(--maroon-900);font-family:var(--ff-serif);">PhytoGuardDL</strong> &copy; 2026 LGI, BRIC-CDFD · Open-Access Plant Stress, Immunity &amp; Crosstalk Web Server · MIT License</div>
     <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;"><a href="/prediction" onclick="navigateTo('predict');return false;">Predict</a><a href="/methods" onclick="navigateTo('methods');return false;">Methods</a><a href="/validation" onclick="navigateTo('validation');return false;">Benchmarks</a><a href="/guide" onclick="navigateTo('guide');return false;">Documentation</a><a href="/docs" target="_blank" rel="noopener">API Docs ↗</a><a href="javascript:void(0)" onclick="openModal('privacyModal')">Privacy</a></div>
   </div>
+  <div class="footer-telemetry-bar" style="max-width:1280px;margin:12px auto 0 auto;">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <span class="visitor-pill" id="footerVisitorPill">Site Visitors: <span id="footVisitorsTotal">—</span> (Today: <span id="footVisitorsToday">—</span>)</span>
+      <span>Analyzed Today (<span id="footDateLbl">—</span>): <strong id="footSeqToday" style="color:var(--maroon-800);">—</strong></span>
+      <span>·</span>
+      <span>This Month (<span id="footMonthLbl">—</span>): <strong id="footSeqMonth" style="color:var(--maroon-800);">—</strong></span>
+      <span>·</span>
+      <span>Total Screened: <strong id="footSeqTotal" style="color:var(--ink-950);">—</strong></span>
+    </div>
+    <span style="color:var(--ink-500);">Cookie-free session counter · Persisted on server</span>
+  </div>
 </footer>
 
 <div class="toast" id="toast"></div>
@@ -1614,13 +1652,13 @@ async function runSmartPrediction(){
       const resp=await fetch('/api/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sequence:recs[0].seq,name:recs[0].name,email,threshold:_preThreshold,mode:_runMode,input_type:_inputType})});
       const d=await resp.json();if(!resp.ok)throw new Error(d.detail||'Prediction failed');
       recordHistory({label:`${d.name} (${d.biological_axis})`,seq:recs[0].seq,name:recs[0].name});
-      renderSingleWorkbench(d,area);area.scrollIntoView({behavior:'smooth',block:'start'});
+      renderSingleWorkbench(d,area);refreshLiveMetrics();area.scrollIntoView({behavior:'smooth',block:'start'});
     }else{
       const resp=await fetch('/api/batch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fasta:recs.map(r=>`>${r.name}\n${r.seq}`).join('\n'),email,threshold:_preThreshold,mode:_runMode,input_type:_inputType}),signal:AbortSignal.timeout(600000)});
       const d=await resp.json();if(!resp.ok)throw new Error(d.detail||'Batch failed');
       if(d.status==='running'&&d.job_id){await pollBatchJob(d.job_id,recs.length,area);return;}
       recordHistory({label:`Cohort: ${d.total} seqs (${d.defense} Pos)`,jobId:d.job_id});
-      renderBatchWorkbench(d,area);area.scrollIntoView({behavior:'smooth',block:'start'});
+      renderBatchWorkbench(d,area);refreshLiveMetrics();area.scrollIntoView({behavior:'smooth',block:'start'});
     }
   }catch(e){area.innerHTML=`<div class="card" style="padding:18px;background:var(--rose-soft);border-color:#FCA5A5;color:var(--rose-600);font-weight:600;">Error: ${escHtml(e.message)}</div>`;showToast(e.message,'error');}
   finally{btn.disabled=false;btn.innerHTML='Submit Prediction →';}
@@ -2765,9 +2803,42 @@ function renderCanonicalPipelines(){
   const dc=document.getElementById('docPipelineWrap');if(dc)dc.innerHTML=buildCanonicalPipelineSvg('docArr');
 }
 
+function updateTelemetryUI(m){
+  if(!m||typeof m!=='object')return;
+  const sToday=Number(m.sequences_today||0).toLocaleString();
+  const sMonth=Number(m.sequences_this_month||0).toLocaleString();
+  const sTot=Number(m.sequences_total||0).toLocaleString();
+  const vTot=Number(m.visitors_total||0).toLocaleString();
+  const vToday=Number(m.visitors_today||0).toLocaleString();
+  const el=id=>document.getElementById(id);
+  if(el('footVisitorsTotal'))el('footVisitorsTotal').textContent=vTot;
+  if(el('footVisitorsToday'))el('footVisitorsToday').textContent=vToday;
+  if(el('footDateLbl'))el('footDateLbl').textContent=m.date||'Today';
+  if(el('footMonthLbl'))el('footMonthLbl').textContent=m.month||'Month';
+  if(el('footSeqToday'))el('footSeqToday').textContent=sToday;
+  if(el('footSeqMonth'))el('footSeqMonth').textContent=sMonth;
+  if(el('footSeqTotal'))el('footSeqTotal').textContent=sTot;
+  const trk=el('pgMarqueeTrack');
+  if(trk){
+    const seg=`<span class="pg-tick-item">Sequences Analyzed Today (${escHtml(m.date||'Today')}): <strong class="pg-tick-val">${sToday}</strong></span><span class="pg-tick-sep">|</span><span class="pg-tick-item">Analyzed This Month (${escHtml(m.month||'Month')}): <strong class="pg-tick-val">${sMonth}</strong></span><span class="pg-tick-sep">|</span><span class="pg-tick-item">Cumulative Analyzed: <strong class="pg-tick-val">${sTot}</strong></span><span class="pg-tick-sep">|</span><span class="pg-tick-item">Site Visitors: <strong class="pg-tick-val">${vTot}</strong></span><span class="pg-tick-sep">|</span><span class="pg-tick-item">Batch Capacity: <strong class="pg-tick-val">50,000 seqs (~228 seq/s CPU)</strong></span><span class="pg-tick-sep">|</span>`;
+    trk.innerHTML=seg+seg;
+  }
+}
+function refreshLiveMetrics(){fetch('/api/metrics').then(r=>r.json()).then(updateTelemetryUI).catch(()=>{});}
+function initTelemetry(){
+  let seen=false;
+  try{seen=Boolean(sessionStorage.getItem('pg_visit_recorded'));}catch(e){}
+  const url=seen?'/api/metrics':'/api/metrics/visit';
+  fetch(url,seen?{}:{method:'POST'}).then(r=>r.json()).then(m=>{
+    try{sessionStorage.setItem('pg_visit_recorded','1');}catch(e){}
+    updateTelemetryUI(m);
+  }).catch(()=>refreshLiveMetrics());
+}
+
 document.addEventListener('DOMContentLoaded',()=>{
   const o=window.location.origin;
   ['cliOrigin','cliOrigin2','cliOrigin3','cliOrigin4','guideOrigin1','guideOrigin2','guideOrigin3'].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent=o;});
+  initTelemetry();
   selectCellModule('prr',document.querySelector('#cutawayTabs .cutaway-tab'));switchBenchFig('fig1',document.querySelector('#benchFigTabs .res-tab'));renderCanonicalPipelines();renderInteractiveGuideWalkthrough();renderHistory();
   const params=new URLSearchParams(window.location.search),job=params.get('job'),ex=params.get('example'),startPage=ROUTE_MAP[window.location.pathname]||'overview';
   if(job){fetch(`/api/job/${job}`).then(r=>r.json()).then(d=>{navigateTo('predict',false);renderBatchWorkbench(d,document.getElementById('resultsArea'));}).catch(()=>navigateTo(startPage,false));}
