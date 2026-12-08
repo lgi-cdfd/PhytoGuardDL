@@ -850,64 +850,65 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
 <main id="page-methods" class="page-view">
   <div class="container">
     <div class="ws-header">
-      <div><h1 class="ws-title">Two-Phase Architecture, Feature Engineering &amp; Calibration</h1><p class="ws-sub">Transparent algorithmic design distinguishing the millisecond CPU web server engine from GPU protein language model benchmarks.</p></div>
+      <div><h1 class="ws-title">Two-Phase Architecture, Dual CPU Engines &amp; Offline GPU ESM-2 Tier</h1><p class="ws-sub">Transparent algorithmic design distinguishing the live dual-engine CPU web server (<code>496-D</code> &amp; <code>CD-HIT 40% 1,156-D</code>) from the offline GPU/DGX protein language model tier (<code>ESM-2 650M / 35M</code>).</p></div>
     </div>
 
     <div class="grid-2" style="margin-bottom:18px;">
       <div class="card soft-card" style="padding:22px;border-top:3.5px solid var(--maroon-700);">
-        <div style="font-family:var(--ff-mono);font-size:.68rem;font-weight:700;color:var(--maroon-700);margin-bottom:4px;">LIVE WEB SERVER TIER · ZERO GPU QUEUE</div>
-        <h2 style="font-family:var(--ff-serif);font-size:1.25rem;margin-bottom:8px;">496-D Vectorized Stacking Engine</h2>
+        <div style="font-family:var(--ff-mono);font-size:.68rem;font-weight:700;color:var(--maroon-700);margin-bottom:4px;">LIVE WEB SERVER TIER · DUAL CPU ENGINES (ZERO GPU QUEUE)</div>
+        <h2 style="font-family:var(--ff-serif);font-size:1.25rem;margin-bottom:8px;">Fast 496-D Stack &amp; CD-HIT 40% 1,156-D Engine</h2>
         <ul style="padding-left:18px;font-size:.84rem;color:var(--ink-700);line-height:1.72;">
-          <li><strong>Deterministic 496-D Encoding:</strong> 20-D Amino Acid Composition (AAC), 400-D Dipeptide Composition (DPC), 52 curated stress/defense motif channels (31 Biotic + 21 Abiotic), and 24 physicochemical/structural descriptors.</li>
-          <li><strong>Phase I Base Classifiers (5 Diverse Families):</strong> Deep MLP (256→128 ReLU, StandardScaler), XGBoost (depth 6, 350 trees), HistGBM (depth 8, 300 iter), ExtraTrees (depth 26, 200 trees), and Random Forest (depth 26, 200 trees).</li>
-          <li><strong>Calibrated Meta-Learner:</strong> L2-regularized Logistic Regression (<code>C = 1.0</code>) stacking out-of-fold base scores at <code>t = 0.3731</code> (Held-out <em>N</em>=73,928: AUROC <code>0.9708</code>, AUPRC <code>0.9587</code>, ECE <code>0.0056</code>, Brier <code>0.0533</code>).</li>
-          <li><strong>Sub-Second Latency:</strong> Scores single proteins in milliseconds (~228.1 seq/s CPU throughput) and screens proteomes up to <code>50,000</code> sequences asynchronously.</li>
+          <li><strong>Engine 1 — Fast Proteome <code>496-D</code> (Default, <code>t = 0.3731</code>):</strong> 20-D AAC + 400-D DPC + 52 curated Pfam motif channels (31 Biotic + 21 Abiotic) + 24 biophysical cues stacked across 5 learners—Deep MLP (<code>256→128</code>), XGBoost (<code>d=6, 350</code>), HistGBM (<code>d=8, 300</code>), ExtraTrees (<code>d=26, 200</code>), and Random Forest (<code>d=26, 200</code>)—via Logistic Regression (<code>C = 1.0</code>). Held-out <em>N</em>=73,928: AUROC <code>0.9708</code>, AUPRC <code>0.9587</code>, ECE <code>0.0056</code>, Brier <code>0.0533</code> (~228.1 seq/s; up to <code>50,000</code> seqs async).</li>
+          <li><strong>Engine 2 — Remote-Homolog <code>CD-HIT 40% 1,156-D</code> (<code>t = 0.6000</code>, <code>9.0 MB</code>):</strong> Extends <code>496-D</code> with NMBroto (<code>120-D</code>), Reduced-Alphabet TPC (<code>343-D</code>), CTD (<code>147-D</code>), and CKSAAP (<code>50-D</code>) scored by <code>PCA-RBF-SVM</code> + 3 tree learners. Significantly boosts unseen <code>&lt;70%</code>-identity 2024–2026 Clean-HK proteins from <code>0.8686</code> → <code>0.9361</code> AUROC (DeLong <code>P = 0.0218</code>) on pure CPU.</li>
+          <li><strong>CDS/mRNA Guard &amp; Live Telemetry:</strong> Auto-translates coding nucleotide sequences (<code>&ge;90 bp</code>, Frame +1 ATG / longest 6-frame ORF) with zero login, zero cookies, and strict <code>script-src 'self'</code> CSP.</li>
         </ul>
       </div>
 
       <div class="card soft-card" style="padding:22px;border-top:3.5px solid var(--sky-600);">
-        <div style="font-family:var(--ff-mono);font-size:.68rem;font-weight:700;color:var(--sky-700);margin-bottom:4px;">OFFLINE GPU &amp; HOMOLOGY-STRICT TIER</div>
-        <h2 style="font-family:var(--ff-serif);font-size:1.25rem;margin-bottom:8px;">ESM-2 Hybrid, OrthoFinder &amp; CD-HIT Splits</h2>
+        <div style="font-family:var(--ff-mono);font-size:.68rem;font-weight:700;color:var(--sky-700);margin-bottom:4px;">OFFLINE GPU / DGX TIER (GITHUB &amp; ZENODO) · PARALOG-AUDITED CORPUS</div>
+        <h2 style="font-family:var(--ff-serif);font-size:1.25rem;margin-bottom:8px;">ESM-2 (650M / 35M), Hybrid Conv2D &amp; OrthoFinder</h2>
         <ul style="padding-left:18px;font-size:.84rem;color:var(--ink-700);line-height:1.72;">
-          <li><strong>ESM-2 (650M, 5,120-D) Hybrid Ensemble:</strong> Achieves <code>0.9911</code> AUROC, <code>97.03%</code> accuracy, and MCC <code>0.9335</code> via offline reproducible pipelines.</li>
-          <li><strong>Homology-Reduced Hybrid (CD-HIT 90% → 40%):</strong> Integrates ESM-2 (35M), PCA-RBF-SVM, Triple-Branch Gated <code>Conv2d</code> (3×20×20), 1,156-D descriptors, and fold-strict DIAMOND alignment (<code>0.9659</code> AUROC at 90% → <code>0.8740</code> AUROC at 40% identity).</li>
-          <li><strong>OrthoFinder Dual Crosstalk Curation:</strong> <code>479</code> high-confidence Crosstalk orthogroups combine <code>397</code> dual-annotated seed OGs (82.9%) and <code>82</code> paralog-co-clustered OGs (17.1%).</li>
-          <li><strong>1:2 Proteome Class Prior Guard:</strong> Curated across <code>369,639</code> proteins from 13 plant species spanning ~500 Myr of Viridiplantae evolution.</li>
+          <li><strong>Offline GPU <code>ESM-2 650M</code> (<code>5,120-D</code> Mean+Max+SD+Min):</strong> Reaches <code>0.9911</code> AUROC, <code>97.03%</code> accuracy, and MCC <code>0.9335</code> via reproducible offline GPU scripts (<code>scripts/03_compute_multipool_esm2.py</code> on GitHub/Zenodo) so the public CPU portal remains free of GPU contention.</li>
+          <li><strong>Offline <code>ESM-2 35M</code> + CD-HIT 90% → 40% Hybrid:</strong> Fuses <code>ESM-2 35M</code>, PCA-RBF-SVM, Triple-Branch Gated <code>Conv2d</code> (3×20×20), <code>1,156-D</code> descriptors, and fold-strict DIAMOND alignment (<code>0.9659</code> AUROC at 90% → <code>0.8740</code> AUROC at 40%; <code>scripts/17_esm2_conv2d_...py</code>).</li>
+          <li><strong>Paralog-Decontaminated 13-Genome Expansion:</strong> <code>5,606</code> curated seeds (226 species) + <code>8,659</code> cleaned controls expanded across 13 genomes (~500 Myr, <code>369,639</code> seqs, 1:2.00 prior). Nearest-seed BLASTp resolved <code>82/479</code> mixed orthogroups (<code>8,426</code> paralog labels) → <code>57,856</code> Abiotic, <code>34,433</code> Biotic, <code>30,924</code> Dual Crosstalk, and <code>246,426</code> Basal Controls.</li>
         </ul>
       </div>
     </div>
 
     <div class="card" style="padding:22px;margin-bottom:18px;">
-      <h2 style="font-family:var(--ff-serif);font-size:1.2rem;margin-bottom:10px;">Table 1 · Quantitative Specification of the 496-D Representation Tensor</h2>
+      <h2 style="font-family:var(--ff-serif);font-size:1.2rem;margin-bottom:10px;">Table 1 · Quantitative Specification of the Live 496-D &amp; 1,156-D Feature Tensors</h2>
       <div class="batch-table-wrap">
         <table class="pg-table">
-          <thead><tr><th>Feature Block</th><th>Vector Indices</th><th>Dimensions</th><th>Mathematical Basis &amp; Biophysical Scope</th><th>Interpretability Role</th></tr></thead>
+          <thead><tr><th>Feature Block</th><th>Engine Tier</th><th>Vector Indices</th><th>Dims</th><th>Mathematical Basis &amp; Biophysical Scope</th><th>Interpretability Role</th></tr></thead>
           <tbody>
-            <tr><td><strong>Amino Acid Composition (AAC)</strong></td><td><code>0 – 19</code></td><td>20-D</td><td>Normalized residue frequencies <em>f<sub>i</sub> = n<sub>i</sub> / L</em> across standard 20 L-amino acids</td><td>Captures charged IDR tails, LRR Leu-enrichment, and cystine richness</td></tr>
-            <tr><td><strong>Dipeptide Transitions (DPC)</strong></td><td><code>20 – 419</code></td><td>400-D</td><td>Normalized adjacent residue pair transitions <em>d<sub>ij</sub> = c<sub>ij</sub> / (L − 1)</em></td><td>Encodes short-range coil, coiled-coil, and LRR motif syntax</td></tr>
-            <tr><td><strong>Biotic Defense Motif Channels</strong></td><td><code>420 – 450</code></td><td>31-D</td><td>Log-scaled signature density across PRR/RLK, TIR/CC-NB-ARC, WRKY, PR-1/RBOH patterns</td><td>Drives Phase II <em>Biotic Defense</em> posterior separation</td></tr>
-            <tr><td><strong>Abiotic Stress Motif Channels</strong></td><td><code>451 – 471</code></td><td>21-D</td><td>Channel activations for AP2/DREB, HSP70/sHSP, SOS1/NHX, LEA, Aquaporin, and NAC motifs</td><td>Drives Phase II <em>Abiotic Stress</em> posterior separation</td></tr>
-            <tr><td><strong>Biophysical &amp; Disorder Cues</strong></td><td><code>472 – 495</code></td><td>24-D</td><td>EMBOSS pI, Pace ε₂₈₀, KD GRAVY, Uversky ⟨H⟩/|⟨R⟩|, Aliphatic index, Chou-Fasman α/β/coil, TM windows</td><td>Counterfactual ΔP structural validation &amp; wet-lab assay readiness</td></tr>
+            <tr><td><strong>Amino Acid Composition (AAC)</strong></td><td>Live 496-D + 1,156-D</td><td><code>0 – 19</code></td><td>20-D</td><td>Normalized residue frequencies <em>f<sub>i</sub> = n<sub>i</sub> / L</em> across standard 20 L-amino acids</td><td>Captures charged IDR tails, LRR Leu-enrichment, and cystine richness</td></tr>
+            <tr><td><strong>Dipeptide Transitions (DPC)</strong></td><td>Live 496-D + 1,156-D</td><td><code>20 – 419</code></td><td>400-D</td><td>Normalized adjacent residue pair transitions <em>d<sub>ij</sub> = c<sub>ij</sub> / (L &minus; 1)</em></td><td>Encodes short-range coil, coiled-coil, and LRR motif syntax</td></tr>
+            <tr><td><strong>Biotic Defense Pfam Channels</strong></td><td>Live 496-D + 1,156-D</td><td><code>420 – 450</code></td><td>31-D</td><td>Log-scaled signature density across PRR/RLK, TIR/CC-NB-ARC, WRKY, PR-1/RBOH patterns</td><td>Drives Phase II <em>Biotic Defense</em> posterior separation &amp; PFxxxxx links</td></tr>
+            <tr><td><strong>Abiotic Stress Pfam Channels</strong></td><td>Live 496-D + 1,156-D</td><td><code>451 – 471</code></td><td>21-D</td><td>Channel activations for AP2/DREB, HSP70/sHSP, SOS1/NHX, LEA, Aquaporin, and NAC motifs</td><td>Drives Phase II <em>Abiotic Stress</em> posterior separation &amp; PFxxxxx links</td></tr>
+            <tr><td><strong>Biophysical &amp; Disorder Cues</strong></td><td>Live 496-D + 1,156-D</td><td><code>472 – 495</code></td><td>24-D</td><td>EMBOSS pI, Pace &epsilon;₂₈₀, KD GRAVY, Uversky &langle;H&rangle;/|&langle;R&rangle;|, Aliphatic index, Chou-Fasman &alpha;/&beta;/coil, TM windows</td><td>Counterfactual &Delta;P structural validation &amp; wet-lab assay readiness</td></tr>
+            <tr><td><strong>NMBroto Autocorrelation</strong></td><td>Live CD-HIT 40%</td><td><code>496 – 615</code></td><td>120-D</td><td>Normalized Moreau–Broto physicochemical lag correlations (8 scales × lags 1–15)</td><td>Captures periodic amphipathic &amp; fold-level remote-homolog patterns</td></tr>
+            <tr><td><strong>Reduced-Alphabet TPC</strong></td><td>Live CD-HIT 40%</td><td><code>616 – 958</code></td><td>343-D</td><td>Tripeptide frequencies across 7-group physicochemical alphabet (7³ = 343)</td><td>Preserves divergent (&lt;70% identity) functional motifs across clades</td></tr>
+            <tr><td><strong>CTD + CKSAAP Summary</strong></td><td>Live CD-HIT 40%</td><td><code>959 – 1155</code></td><td>197-D</td><td>Composition–Transition–Distribution (147-D) + spaced k-pair summaries (50-D)</td><td>Global domain-architecture &amp; spacing invariance for non-model crops</td></tr>
           </tbody>
         </table>
       </div>
     </div>
 
     <div class="card soft-card" style="padding:22px;border-top:3.5px solid var(--violet-600);">
-      <div style="font-family:var(--ff-mono);font-size:.68rem;font-weight:700;color:var(--violet-600);margin-bottom:4px;">PHASE II · BIOLOGICAL DECODING &amp; TOPOLOGY</div>
-      <h2 style="font-family:var(--ff-serif);font-size:1.2rem;margin-bottom:8px;">3-Axis Classifier, Counterfactual Attribution &amp; Structural Biophysical Proxies</h2>
+      <div style="font-family:var(--ff-mono);font-size:.68rem;font-weight:700;color:var(--violet-600);margin-bottom:4px;">PHASE II · BIOLOGICAL DECODING, 3D STRUCTURE &amp; ALL-PLANT DB ROUTING</div>
+      <h2 style="font-family:var(--ff-serif);font-size:1.2rem;margin-bottom:8px;">3-Axis Classifier, Paralog Advisory, Counterfactual &Delta;P &amp; Self-Hosted 3Dmol</h2>
       <div class="grid-3">
         <div style="background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:13px 15px;">
-          <strong style="font-size:.86rem;color:var(--ink-950);display:block;margin-bottom:4px;">Phase II 3-Axis HistGBM</strong>
-          <p style="font-size:.8rem;color:var(--ink-700);line-height:1.58;">Positive Phase I calls are assigned posterior probabilities across <em>Biotic Defense</em>, <em>Abiotic Stress</em>, and <em>Dual Crosstalk</em> via a multiclass HistGBM (<code>max_depth=8</code>, <code>250 iter</code>; orthogroup-strict GroupKFold CV: <code>48.66% Acc</code>, <code>0.4362 Macro-F1</code>) with Shannon Axis Entropy <em>H</em>.</p>
+          <strong style="font-size:.86rem;color:var(--ink-950);display:block;margin-bottom:4px;">Phase II 3-Axis HistGBM &amp; Paralog Guard</strong>
+          <p style="font-size:.8rem;color:var(--ink-700);line-height:1.58;">Positive Phase I calls are assigned posterior probabilities across <em>Biotic Defense</em>, <em>Abiotic Stress</em>, and <em>Dual Crosstalk</em> via multiclass HistGBM with Shannon Axis Entropy <em>H</em>. Queries with high entropy (<code>H &ge; 0.60</code>) trigger a <strong>Paralog Sub-functionalization Advisory</strong> with 1-click handoff to <code>Compare (A vs B)</code>.</p>
         </div>
         <div style="background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:13px 15px;">
           <strong style="font-size:.86rem;color:var(--ink-950);display:block;margin-bottom:4px;">Counterfactual Block &Delta;P &amp; Calibration</strong>
           <p style="font-size:.8rem;color:var(--ink-700);line-height:1.58;">Each feature block is zero-masked in the 496-D vector to measure marginal ensemble shift <code>&Delta;P</code>. Calibrated Bayes Factor <code>LLR = log₂(P/(1&minus;P)) + 1</code> (1:2 prior), 5-model 95% CI, and ★ Tier-1 flag (<code>Meta &ge; 0.85</code>, <code>5/5</code> agreement) quantify prediction certainty.</p>
         </div>
         <div style="background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:13px 15px;">
-          <strong style="font-size:.86rem;color:var(--ink-950);display:block;margin-bottom:4px;">Topology &amp; Wet-Lab Biophysics</strong>
-          <p style="font-size:.8rem;color:var(--ink-700);line-height:1.58;">Transmembrane helices are scanned via 19-aa Kyte–Doolittle windows (mean <code>&ge; +1.6</code>), N-terminal signal peptides via 15-aa hydrophobic core proxy, intrinsic disorder via Uversky (2000) C-H plane, and molar absorption via Pace et al. (1995) <code>&epsilon;₂₈₀</code>.</p>
+          <strong style="font-size:.86rem;color:var(--ink-950);display:block;margin-bottom:4px;">Self-Hosted 3Dmol, Biophysics &amp; All-Plant DBs</strong>
+          <p style="font-size:.8rem;color:var(--ink-700);line-height:1.58;">Includes self-hosted <code>3Dmol.js</code> AlphaFold pLDDT 3D viewing (zero third-party CDN JS), KD 19-aa TM scanning (<code>&ge;+1.6</code>), Uversky (2000) disorder plane, Pace <code>&epsilon;₂₈₀</code>, and all-plant DB routing (Ensembl Plants, TAIR, UniProt BLAST, InterProScan, NCBI Plant BLASTp <code>txid33090</code>, Gramene Plants BLAST, and Foldseek 3D).</p>
         </div>
       </div>
     </div>
