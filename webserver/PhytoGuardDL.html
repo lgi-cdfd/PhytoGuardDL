@@ -1042,6 +1042,25 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
         </div>
       </div>
     </div>
+
+    <div class="card soft-card" style="padding:22px;margin-top:18px;border-top:3.5px solid var(--maroon-700);">
+      <div style="font-family:var(--ff-mono);font-size:.68rem;font-weight:700;color:var(--maroon-700);margin-bottom:4px;">ADDITIONAL NAR WSI 2027 INDEPENDENT AUDITS · ZERO-OVERLAP &amp; STRUCTURAL CONFIRMATION</div>
+      <h2 style="font-family:var(--ff-serif);font-size:1.2rem;margin-bottom:10px;">Temporal 2024–2026 Clean-HK, GSM-Audited Fungal GEO &amp; Paralog Decontamination</h2>
+      <div class="grid-3">
+        <div style="background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:13px 15px;">
+          <strong style="font-size:.86rem;color:var(--ink-950);display:block;margin-bottom:4px;">2024–2026 Clean-HK Zero-Overlap (<em>N</em>=560)</strong>
+          <p style="font-size:.8rem;color:var(--ink-700);line-height:1.58;">0% exact MD5 overlap against all 383,904 training sequences. On strict non-orthologs (<code>&lt;70%</code> identity, <em>N</em>=175), the live <strong>CD-HIT 40% 1,156-D + PCA-RBF-SVM</strong> engine lifts AUROC from <code>0.8686</code> → <code>0.9361</code> (DeLong <code>P = 0.0218</code>; remote <code>&lt;40%</code> <code>0.7778</code> AUROC, <code>100%</code> specificity).</p>
+        </div>
+        <div style="background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:13px 15px;">
+          <strong style="font-size:.86rem;color:var(--ink-950);display:block;margin-bottom:4px;">GSM-Audited Fungal &amp; Triple-Stress GEO</strong>
+          <p style="font-size:.8rem;color:var(--ink-700);line-height:1.58;">Exact GSM-matched <em>Botrytis cinerea</em> (<code>GSE5684</code>) enriches at <code>OR = 2.39×</code> (<code>q = 5.06×10⁻⁴⁶</code>; Dual Crosstalk <code>2.36×</code>) and <em>Pst</em> Malaga (<code>GSE21920</code>) at <code>1.66×</code> Biotic. Continuous Mann–Whitney U confirms defense suppression in <code>GSE46758_Triple</code> (<code>Down_DEGs P = 3.27×10⁻²⁰</code>).</p>
+        </div>
+        <div style="background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:13px 15px;">
+          <strong style="font-size:.86rem;color:var(--ink-950);display:block;margin-bottom:4px;">Paralog Resolution &amp; AlphaFold v6 pLDDT</strong>
+          <p style="font-size:.8rem;color:var(--ink-700);line-height:1.58;">Nearest-seed BLASTp resolved <code>82/479</code> mixed orthogroups (<code>8,426</code> paralog labels → <code>30,924</code> Dual / <code>57,856</code> Abiotic / <code>34,433</code> Biotic). Unsupervised alanine-scanning mutagenesis hotspots align with high-confidence AlphaFold v6 cores (<code>DREB1A 90.7</code>, <code>MPK6 96.0</code>, <code>FLS2 83.4</code>).</p>
+        </div>
+      </div>
+    </div>
   </div>
 </main>
 
@@ -1061,9 +1080,10 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
 curl -s -o phytoguarddl_client.py https://phytoguarddl.cdfd.org.in/download/python-client
 curl -s -o sample_proteins.fasta https://phytoguarddl.cdfd.org.in/download/sample-fasta
 
-# 2. Check server health &amp; screen a multi-FASTA proteome (auto-polls async jobs &gt;1,000 seqs)
+# 2. Check server health &amp; screen using Fast 496-D (default) or Remote-Homolog CD-HIT 40% (1,156-D)
 python3 phytoguarddl_client.py --url https://phytoguarddl.cdfd.org.in --health
-python3 phytoguarddl_client.py --url https://phytoguarddl.cdfd.org.in --fasta sample_proteins.fasta --out predictions.tsv</pre>
+python3 phytoguarddl_client.py --url https://phytoguarddl.cdfd.org.in --fasta sample_proteins.fasta --out predictions_496d.tsv
+python3 phytoguarddl_client.py --url https://phytoguarddl.cdfd.org.in --fasta sample_proteins.fasta --engine cdhit40_1156d --threshold 0.60 --out predictions_cdhit40.tsv</pre>
     </div>
 
     <div class="grid-2" style="margin-bottom:16px;align-items:stretch;">
@@ -1073,36 +1093,40 @@ python3 phytoguarddl_client.py --url https://phytoguarddl.cdfd.org.in --fasta sa
             <h3 style="font-size:1rem;color:var(--ink-950);">REST API Endpoints</h3>
             <div style="display:flex;gap:6px;"><a href="/docs" target="_blank" rel="noopener" class="btn btn-outline btn-xs">Swagger UI ↗</a><a href="/redoc" target="_blank" rel="noopener" class="btn btn-outline btn-xs">ReDoc ↗</a></div>
           </div>
-          <pre class="code-box">POST /api/predict            Single Protein or CDS (auto 6-frame ORF)
-POST /api/batch              Batch FASTA (up to 50,000 seqs; async &gt;1,000)
-GET  /api/job/{job_id}       Poll async job status or retrieve results
-POST /api/fetch-accessions   Resolve TAIR / UniProtKB / NCBI IDs to FASTA
-POST /api/report/pdf         Generate Vector PDF analysis dossier
-POST /api/report/html        Generate standalone printable HTML dossier
-GET  /download/python-client Download phytoguarddl_client.py
-GET  /download/sample-fasta  Download 5-gene reference FASTA
-GET  /health                 Server health &amp; benchmark metadata</pre>
+          <pre class="code-box">POST /api/predict              Single Protein or CDS (engine: fast_496d | cdhit40_1156d)
+POST /api/batch                Batch FASTA (up to 50,000 seqs; async &gt;1,000)
+GET  /api/job/{job_id}         Poll async job status or retrieve results
+POST /api/fetch-accessions     Resolve TAIR / UniProtKB / NCBI IDs to FASTA
+POST /api/report/pdf           Generate Vector PDF analysis dossier
+POST /api/report/html          Generate standalone printable HTML dossier
+GET  /download/python-client   Download phytoguarddl_client.py
+GET  /download/sample-fasta    Download 5-gene reference FASTA (/download/sample-cds)
+GET  /health &amp; /api/metrics    Server health, dual-engine status &amp; live telemetry</pre>
         </div>
       </div>
 
       <div class="card" style="padding:20px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
         <div>
-          <h3 style="font-size:1rem;color:var(--ink-950);margin-bottom:8px;">Local &amp; Docker / Podman Deployment</h3>
-          <pre class="code-box"># Clone &amp; launch native Python server (CPU-only, ~4 GB RAM)
+          <h3 style="font-size:1rem;color:var(--ink-950);margin-bottom:8px;">Local CPU, Docker &amp; Offline GPU / DGX ESM-2 Tier</h3>
+          <pre class="code-box"># 1. Clone GitHub v1.0.0 &amp; place Zenodo .pkl models into models/
 git clone https://github.com/lgi-cdfd/PhytoGuardDL.git
-cd PhytoGuardDL/application
+cd PhytoGuardDL
 pip install -r requirements.txt
 PORT=8000 ./start_server.sh
 
-# Or build &amp; run cross-platform Docker / Podman container
-docker build -t phytoguarddl .
-docker run -p 8000:8000 phytoguarddl</pre>
+# 2. Docker (CPU-only)
+docker build -t phytoguarddl . &amp;&amp; docker run -p 8000:8000 -v $(pwd)/models:/app/models phytoguarddl
+
+# 3. Offline GPU / DGX ESM-2 Tier (650M: 0.9911 AUC | 35M CD-HIT 40%: 0.8740 AUC)
+pip install torch fair-esm
+python3 scripts/03_compute_multipool_esm2.py
+python3 scripts/17_esm2_conv2d_multifeature_cdhit_5fold_10fold.py</pre>
         </div>
-        <div style="font-size:.77rem;color:var(--ink-500);"><strong>Runtime Requirements:</strong> Python &ge;3.9 · 4 GB RAM · Multi-core CPU (zero GPU required for live 496-D ensemble; optional GPU for offline ESM-2 scripts).</div>
+        <div style="font-size:.77rem;color:var(--ink-500);"><strong>Runtime Requirements:</strong> Python &ge;3.9 · 4 GB RAM · Multi-core CPU (zero GPU required for live <code>496-D</code> &amp; <code>CD-HIT 40% 1,156-D</code> engines; CUDA GPU for offline <code>ESM-2 650M / 35M</code> scripts).</div>
       </div>
     </div>
 
-    <div class="card" style="padding:20px;"><h3 style="font-size:1rem;margin-bottom:6px;color:var(--ink-950);">Code, Data &amp; Reproducibility Statement (NAR Compliance)</h3><p style="font-size:.82rem;color:var(--ink-700);line-height:1.65;">Source code, 496-D feature extractors, trained production ensemble weights, Docker recipe, and curated benchmark tables are distributed openly under the <strong>MIT License</strong> at <a href="https://github.com/lgi-cdfd/PhytoGuardDL" target="_blank" rel="noopener" style="color:var(--maroon-700);font-weight:700;text-decoration:underline;">https://github.com/lgi-cdfd/PhytoGuardDL ↗</a> with zero login/registration or tracking cookies, asynchronous background proteome queueing (<code>~228.1 seq/s</code> CPU throughput), and a &ge; 5-year institutional maintenance commitment.</p></div>
+    <div class="card" style="padding:20px;"><h3 style="font-size:1rem;margin-bottom:6px;color:var(--ink-950);">Code, Data &amp; Reproducibility Statement (NAR Compliance)</h3><p style="font-size:.82rem;color:var(--ink-700);line-height:1.65;">Source code, <code>496-D</code> / <code>1,156-D</code> feature extractors, offline GPU <code>ESM-2 650M / 35M</code> scripts, self-hosted <code>3Dmol.js</code>, and Docker recipe are distributed openly under the <strong>MIT License</strong> at <a href="https://github.com/lgi-cdfd/PhytoGuardDL" target="_blank" rel="noopener" style="color:var(--maroon-700);font-weight:700;text-decoration:underline;">https://github.com/lgi-cdfd/PhytoGuardDL ↗</a> (release <code>v1.0.0</code>), with trained CPU model checkpoints (<code>1.70 GB</code> + <code>8.97 MB</code>) and all <code>35</code> supplementary benchmark archives deposited on Zenodo (<code>CHECKSUMS.sha256</code> verified) and a &ge; 5-year institutional maintenance commitment.</p></div>
   </div>
 </main>
 
@@ -1156,7 +1180,7 @@ docker run -p 8000:8000 phytoguarddl</pre>
             <div id="guideSvg3" style="padding:12px 14px;background:#FAF8F8;border-bottom:1px solid var(--border);overflow-x:auto;"></div>
             <div class="guide-shot-body">
               Inspect the Phase I Meta-Ensemble score, locked run threshold bar (<code>t = 0.3731</code> default, configured a priori in Step 2 to prevent post-hoc threshold drift), 5-model 95% confidence interval, Bayes Factor (LLR bits), Axis Entropy <em>H</em>, and diagnostic Threshold Sensitivity Curve.
-              <div class="guide-tip-box"><strong>Publication Exports &amp; All-Plant Databases:</strong> Recognized accessions link directly to UniProtKB, Ensembl Plants (8 major crops + EBI Ensembl Genomes), TAIR (<em>Arabidopsis</em>), AlphaFold 3D, STRING, and NCBI Protein; non-model crops &amp; <em>de novo</em> assemblies automatically use sequence-based <strong>NCBI Plant BLASTp</strong>, <strong>NCBI CDD</strong>, <strong>UniProt BLAST</strong>, <strong>Foldseek 3D</strong>, <strong>Phytozome (150+ Plants)</strong>, and <strong>InterProScan</strong>. Click <code>SVG ↓</code> / <code>PNG ↓</code> on any plot, open <code>600 DPI Figures</code>, or download <strong>Vector PDF</strong>, standalone <strong>HTML</strong>, and <strong>33-Col CSV/TSV/JSON</strong>.</div>
+              <div class="guide-tip-box"><strong>Publication Exports &amp; All-Plant Databases:</strong> Recognized accessions link directly to UniProtKB, Ensembl Plants (8 major crops + EBI Ensembl Genomes), TAIR (<em>Arabidopsis</em>), AlphaFold 3D (plus self-hosted <code>3Dmol.js</code> viewer), STRING, and NCBI Protein; non-model crops &amp; <em>de novo</em> assemblies automatically use sequence-based <strong>NCBI Plant BLASTp (<code>txid33090</code>)</strong>, <strong>NCBI CDD</strong>, <strong>UniProt BLAST</strong>, <strong>Foldseek 3D</strong>, <strong>Gramene Plants BLAST</strong>, and <strong>InterProScan</strong>. Click <code>SVG ↓</code> / <code>PNG ↓</code> on any plot, open <code>600 DPI Figures</code>, or download <strong>Vector PDF</strong>, standalone <strong>HTML</strong>, and <strong>33-Col CSV/TSV/JSON</strong>.</div>
             </div>
           </div>
 
@@ -1231,7 +1255,7 @@ docker run -p 8000:8000 phytoguarddl</pre>
             <div style="background:var(--bg);border:1px solid var(--border);border-left:4px solid var(--amber-600);border-radius:10px;padding:16px;">
               <h3 style="font-size:.98rem;color:var(--amber-700);margin-bottom:6px;">Playbook D · Wet-Lab Purification &amp; Assay Prep</h3>
               <ol style="padding-left:18px;font-size:.81rem;color:var(--ink-700);line-height:1.68;">
-                <li>Inspect Tab 3 interactive domain track, click <code>Highlight Sequence</code> in Table 3 to inspect/copy domain coordinates inline, and open <code>AlphaFold 3D</code> / <code>Foldseek 3D</code>, <code>Phytozome</code>, or <code>STRING PPI</code> links for structure and interactors.</li>
+                <li>Inspect Tab 3 interactive domain track, click <code>Highlight Sequence</code> in Table 3 to inspect/copy domain coordinates inline, launch the self-hosted <code>3Dmol AlphaFold 3D</code> viewer, or open <code>Foldseek 3D</code>, <code>Gramene Plants</code>, and <code>STRING PPI</code> links for structure and interactors.</li>
                 <li>Switch to Tab 4 (<code>Biophysics &amp; ProtParam</code>) to inspect <code>+1.6</code> TM peaks (use soluble truncation if cloning receptor ectodomains).</li>
                 <li>Record <code>MW (kDa)</code>, <code>EMBOSS pI</code>, and <code>NanoDrop &epsilon;₂₈₀</code> for buffer selection, affinity chromatography, and protein quantification.</li>
               </ol>
@@ -1300,7 +1324,7 @@ docker run -p 8000:8000 phytoguarddl</pre>
           </div>
           <div style="background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:15px;margin-bottom:14px;">
             <strong style="font-size:.9rem;color:var(--ink-950);display:block;margin-bottom:6px;">Frequently Asked Questions (FAQ)</strong>
-            <p style="font-size:.8rem;color:var(--ink-700);line-height:1.65;"><strong>Q: Does PhytoGuardDL require login or store my sequences publicly?</strong> No. All submissions are anonymous, private, and set zero tracking cookies; job files expire automatically after 7 days.<br/><strong>Q: Which plant species are supported?</strong> All land plants — from bryophytes and model species to non-model &amp; <em>de novo</em> crop genomes (validated across 13 species; LOSO mean AUROC 0.7990). Non-model IDs automatically use sequence-based all-plant database tools (NCBI Plant BLASTp, Phytozome, Foldseek 3D, InterProScan).<br/><strong>Q: Why does the live server run 496-D stacking instead of ESM-2 650M?</strong> The 496-D 5-model ensemble delivers calibrated sub-second CPU inference (~228.1 seq/s) without GPU queue delays; offline ESM-2 650M hybrid scripts are provided in the GitHub repository.</p>
+            <p style="font-size:.8rem;color:var(--ink-700);line-height:1.65;"><strong>Q: Does PhytoGuardDL require login or store my sequences publicly?</strong> No. All submissions are anonymous, private, and set zero tracking cookies; job files expire automatically after 7 days.<br/><strong>Q: Which plant species are supported?</strong> All land plants — from bryophytes and model species to non-model &amp; <em>de novo</em> crop genomes (validated across 13 species; LOSO mean AUROC 0.7990). Non-model IDs automatically use sequence-based all-plant database tools (NCBI Plant BLASTp, Gramene Plants BLAST, UniProt BLAST, Foldseek 3D, InterProScan).<br/><strong>Q: Why does the live server run Dual CPU engines instead of ESM-2 650M?</strong> The live <code>496-D</code> stack (~228.1 seq/s) and live <code>CD-HIT 40% 1,156-D + PCA-RBF-SVM</code> engine (<code>0.9361</code> AUROC on &lt;70% divergent 2024–2026 proteins) deliver instant, zero-queue CPU inference without GPU contention; offline GPU/DGX <code>ESM-2 650M / 35M</code> scripts are packaged in GitHub &amp; Zenodo.</p>
           </div>
           <div style="background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:15px;">
             <strong style="font-size:.9rem;color:var(--ink-950);display:block;margin-bottom:6px;">Manuscript Citation &amp; Input Flexibility</strong>
