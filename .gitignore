@@ -1,14 +1,9 @@
 __pycache__/
-*.py[cod]
+*.pyc
 *.pkl
-*.h5
-*.pt
-*.onnx
-models/*.pkl
+.env
+*.env
 webserver/job_store/
 webserver/contact_messages/
 webserver/email_results/
-data/features_v2/
-.env
-.DS_Store
 webserver/usage_stats.json

@@ -1,89 +1,88 @@
-<div align="center">
+# PhytoGuardDL: Unified Deep Learning & Stacking Web Server for Plant Biotic Defense, Abiotic Stress, and Crosstalk Discovery
 
-# PhytoGuardDL
+[![Live Portal](https://img.shields.io/badge/Web%20Server-phytoguarddl.cdfd.org.in-7A1629)](https://phytoguarddl.cdfd.org.in)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0284C7.svg)](LICENSE)
 
-**Unified Two-Phase Deep Learning & Stacking Web Server for Plant Biotic Defense, Abiotic Stress & Dual Crosstalk Gene Discovery**
-
-[![Web Server](https://img.shields.io/badge/Web%20Server-phytoguarddl.cdfd.org.in-581322?style=for-the-badge)](https://phytoguarddl.cdfd.org.in)
-[![License: MIT](https://img.shields.io/badge/License-MIT-881337?style=for-the-badge)](LICENSE)
-[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-0284C7?style=for-the-badge)](https://www.python.org/)
-[![Docker Ready](https://img.shields.io/badge/Docker-Container%20Ready-0F766E?style=for-the-badge)](Dockerfile)
-[![REST API](https://img.shields.io/badge/REST%20API-FastAPI-6D28D9?style=for-the-badge)](phytoguarddl_client.py)
-[![BRIC-CDFD](https://img.shields.io/badge/LGI-BRIC--CDFD%20Hyderabad-334155?style=for-the-badge)](https://www.cdfd.org.in)
-
-</div>
+**Live Open-Access Web Server (HTTPS, login-free, cookie-free):** https://phytoguarddl.cdfd.org.in  
+**Laboratory of Genome Informatics**, BRIC-Centre for DNA Fingerprinting and Diagnostics (CDFD), Hyderabad 500039, India  
+**Contact:** Dr. Ajay Kumar Mahato (`akmahato@cdfd.org.in`) | Portal Support: `akmlgi2021@gmail.com`
 
 ---
 
-## Overview
+## 1. Overview & Live CPU Architecture
 
-**PhytoGuardDL** ([https://phytoguarddl.cdfd.org.in](https://phytoguarddl.cdfd.org.in)) is a freely accessible, open-source two-phase deep learning and stacking ensemble web server, REST API, and containerized standalone tool for genome-wide prediction and functional decoding of **plant biotic defense**, **abiotic stress**, and **dual stress-defense crosstalk** genes across land plants.
+**PhytoGuardDL** jointly screens and decodes plant **Biotic Defense** (PRR/RLK, NLR, WRKY, SA/JA immunity), **Abiotic Stress** (7 subtypes: drought, salinity, heat, cold, oxidative, osmotic, hypoxia), and **Dual Crosstalk** genes across land plant proteomes (~500 Myr, 13 genomes, `369,639` paralog-audited sequences).
 
-- **No Login, No Registration, Zero Tracking Cookies** — Free for academic and non-commercial use under the [MIT License](LICENSE).
-- **Two-Phase Architecture:**
-  - **Phase I:** Calibrated 5-model stacking meta-ensemble (Deep MLP `256 -> 128`, XGBoost, HistGBM, ExtraTrees, Random Forest; L2 Logistic Meta-LR at locked decision threshold `t = 0.3731`, AUROC `0.9708`, AUPRC `0.9587`, ECE `0.0056`) operating on deterministic 496-D multi-scale sequence, 52 curated biotic/abiotic motif channel, and 24 biophysical descriptors.
-  - **Phase II:** 3-axis biological decoding (`Biotic Defense`, `Abiotic Stress`, `Dual Crosstalk`), domain coordinate mapping, 19-aa Kyte-Doolittle hydropathy and Uversky charge-hydropathy profiling, counterfactual feature attribution, and publication-ready vector SVG / 600 DPI figure exports.
+The live CPU production portal (`https://phytoguarddl.cdfd.org.in`) runs **two selectable pure-CPU inference engines** (zero GPU required):
+
+| Engine | Features & Architecture | Default Cutoff | Benchmark Highlight |
+|---|---|---|---|
+| **Fast Proteome (`fast_496d`)** *(default)* | `496-D` (`20` AAC + `400` DPC + `52` Pfam channels + `24` Biophysics) → 5-Model Stack (`MLP 256→128`, `XGBoost d=6/350`, `HistGBM d=8/300`, `ExtraTrees d=26/200`, `RF d=26/200`) + `LogisticRegression (C=1.0)` | `t = 0.3731` | `0.9708` held-out AUROC (`N = 73,928`), `0.9587` AUPRC, `0.0056` ECE, `~228 seq/s` |
+| **Remote-Homolog (`cdhit40_1156d`)** | `1,156-D` (`496-D` + NMBroto `120-D` + CTD `147-D` + Reduced-Alphabet TPC `343-D` + CKSAAP) → `PCA-RBF-SVM` + 3 Tree Learners (`9.0 MB`) | `t = 0.6000` | Lifts unseen `<70%` 2024–2026 Clean-HK proteins from `0.8686` → **`0.9361 AUROC`** (DeLong `P = 0.0218`) |
+
+### Key Web Portal Features
+- **Flexible Inputs:** Single protein FASTA (`>=30 aa`), automatic 6-frame ATG ORF translation for coding nucleotide CDS/mRNA (`>=90 bp`), direct TAIR/UniProtKB/NCBI accession resolver, Pairwise `A vs B` comparator (`/compare`), and asynchronous whole-proteome screening up to `50,000` sequences (`/?job=pg_job_xxxx`, 7-day bookmarks).
+- **5-Tab Interactive Studio:** 5-model consensus & sensitivity sweep, Paralog Sub-functionalization Advisory (`H >= 0.60`), counterfactual `ΔP` & 52 `PFxxxxx` InterPro links, interactive domain track + inline sequence highlighter + self-hosted `3Dmol.js` AlphaFold viewer, All-Plant External DB routing (Ensembl Plants 8 crops, EBI Ensembl Genomes, TAIR, UniProtKB, NCBI Plant BLASTp `txid33090`, NCBI CDD, UniProt BLAST, InterProScan, Gramene Plants BLAST, Foldseek 3D), Kyte–Doolittle hydropathy & Uversky Charge–Hydropathy disorder plane.
+- **Publication Exports & API:** Clean 33-column CSV/TSV, Positive FASTA, JSON, Vector PDF/HTML dossiers, 600 DPI SVG Studio, OpenAPI `/docs`, and Python CLI (`phytoguarddl_client.py`).
 
 ---
 
-## Quick Start
+## 2. Quick Start (Local CPU Server or Docker)
 
-### 1. Web Server (No Installation Required)
-Access the interactive web portal directly at **[https://phytoguarddl.cdfd.org.in](https://phytoguarddl.cdfd.org.in)**:
-- **Single Sequence & Pairwise Comparison (`A vs B`)** with live interactive 4-tab workbench and Vector PDF/HTML reports
-- **Live Accession Resolver** supporting UniProtKB, TAIR AGI loci, plant gene symbols, and NCBI Protein/Nucleotide IDs (with automatic 6-frame ATG ORF translation for CDS/mRNA)
-- **Batch FASTA & Whole-Proteome Upload** (up to 50,000 sequences with async job queue and bookmarkable URLs) exporting 33-column CSV/TSV, Tier-1 Priority TSV, FASTA, and JSON
-
-### 2. Automated Python REST API Client
-Run predictions programmatically from any machine without external dependencies (Python standard library only):
-```bash
-# Check server status
-python phytoguarddl_client.py --health
-
-# Predict a single protein sequence
-python phytoguarddl_client.py --sequence "MNSFSAFSEMFGSDYEPQGGDYCPTLATSCPKKPAGRKKFRETRHPIYRGVRQRNSGKWVSEVREPNKKTRIWLGTFQTAEMAARAHDVAALALRGRSACLNFADSAWRLRIPESTCAKDIQKAAAEAALAFQDEMCDATTDHGFDMEETLVEAIYTAEQSENAFYMHDEAMFEMPSLLANMAEGMLLPLPSVQWNHNHEVDGDDDDVSLWSY" --name "DREB1A_AT4G25480"
-
-# Batch predict from sample multi-FASTA and save parsed TSV
-python phytoguarddl_client.py --fasta examples/sample_proteins.fasta --out predictions.tsv
-```
-
-### 3. Standalone Docker / Podman Container (Cross-Platform)
+### Step 1: Clone Repository
 ```bash
 git clone https://github.com/lgi-cdfd/PhytoGuardDL.git
 cd PhytoGuardDL
-
-# Place production model weights (phytoguarddl_stress_defense_production_ensemble.pkl) in models/
-docker build -t phytoguarddl .
-docker run -p 8000:8000 phytoguarddl
 ```
 
-### 4. Native Python Installation
+### Step 2: Download Trained Model Checkpoints from Zenodo
+Download the two CPU model checkpoints from the permanent Zenodo archive into `models/`:
+- `models/phytoguarddl_stress_defense_production_ensemble.pkl` (`1.70 GB`)
+- `models/phytoguarddl_cdhit40_deepfeat_1156d.pkl` (`8.97 MB`)
+
+Verify integrity with `sha256sum -c CHECKSUMS.sha256`.
+
+### Step 3: Run Locally or via Docker
 ```bash
+# Python virtual environment
 pip install -r requirements.txt
-python webserver/server_phytoguarddl.py --host 0.0.0.0 --port 8000
+bash start_server.sh
+
+# Or Docker
+docker build -t phytoguarddl:latest .
+docker run -p 8000:8000 -v $(pwd)/models:/app/models phytoguarddl:latest
+```
+
+### Step 4: Programmatic Python CLI
+```bash
+# Default Fast 496-D engine
+python3 phytoguarddl_client.py --url https://phytoguarddl.cdfd.org.in --fasta examples/sample_proteins.fasta
+
+# Remote-Homolog CD-HIT 40% 1,156-D engine (<70% divergent non-model crops)
+python3 phytoguarddl_client.py --url https://phytoguarddl.cdfd.org.in --fasta examples/sample_proteins.fasta --engine cdhit40_1156d --threshold 0.60
 ```
 
 ---
 
-## Repository Contents
+## 3. Offline GPU / DGX Tier (ESM-2 650M & ESM-2 35M)
 
-| Path | Description |
-| :--- | :--- |
-| `webserver/server_phytoguarddl.py` | FastAPI production web server, OpenAPI REST API, live accession resolver, and security middleware |
-| `webserver/PhytoGuardDL.html` | Interactive web portal, 4-tab prediction workbench, interactive Benchmarks & Documentation, and 600 DPI SVG studio |
-| `webserver/report_builder.py` | Vector PDF and standalone HTML report generator |
-| `webserver/phytoguarddl_story.gif` | High-definition mechanistic overview animation |
-| `scripts/04_extract_stress_defense_pfam_channels.py` | Deterministic 496-D sequence, motif channel, and biophysical feature extractor |
-| `phytoguarddl_client.py` | Zero-dependency Python REST API command-line client |
-| `examples/sample_proteins.fasta` | Curated multi-axis sample FASTA (Biotic, Abiotic, Dual Crosstalk, Control) |
-| `Dockerfile` & `requirements.txt` | Cross-platform container and Python dependency specification |
-| `CITATION.cff` & `LICENSE` | Machine-readable citation metadata and MIT open-source license |
+To guarantee zero GPU contention and 24/7 5-year reliability on the public CPU web server, the heavy Protein Language Model (PLM) benchmarks (**ESM-2 650M**: `0.9911` held-out AUROC; **ESM-2 35M + Conv2D + RBF-SVM + DIAMOND**: `0.8740` AUROC at CD-HIT `40%`) are provided as an **offline GPU/DGX tier**:
+
+```bash
+# Requires CUDA GPU (e.g., NVIDIA A100 / V100 / T4) + PyTorch + fair-esm
+pip install torch fair-esm
+
+# 1. Extract ESM-2 650M 5,120-D (Mean+Max+SD+Min) embeddings
+python3 scripts/03_compute_multipool_esm2.py
+
+# 2. Run CD-HIT 90%->40% ESM-2 (35M) + Conv2D + Multi-Feature 5-Fold/10-Fold CV benchmark
+python3 scripts/17_esm2_conv2d_multifeature_cdhit_5fold_10fold.py
+```
 
 ---
 
-## Research Team & Contact
+## 4. Citation & License
 
-**Research Team:** **Ramesh Eerapagula** (Research Scholar) & **Dr. Ajay Kumar Mahato** (Staff Scientist & Group Head)  
-**Laboratory of Genome Informatics (LGI)**, BRIC – Centre for DNA Fingerprinting and Diagnostics (CDFD), Hyderabad 500039, Telangana, India.
-
-For technical inquiries or collaborations, contact: `akmlgi2021@gmail.com`
+Released under the **MIT License** (`LICENSE`).  
+If you use PhytoGuardDL, please cite:
+> Eerapagula R, Mahato AK. *PhytoGuardDL: A Unified Two-Phase Deep Learning and Stacking Web Server for Plant Biotic Defense, Abiotic Stress, and Crosstalk Discovery.* Nucleic Acids Research (Web Server Issue, submitted).

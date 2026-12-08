@@ -315,6 +315,98 @@ def _predict_xgb_prob_batch(X_mat):
 def _predict_xgb_prob(vec2d):
     return float(_predict_xgb_prob_batch(vec2d)[0])
 
+import joblib
+from scipy.special import expit as _sp_expit, logit as _sp_logit
+
+# Companion CPU Remote-Homolog Engine (CD-HIT 40% 1,156-D + PCA-RBF-SVM, 9.0 MB)
+_AA_LIST = getattr(_feat496_mod, "AA_LIST", "ACDEFGHIKLMNPQRSTVWY")
+_AA_TO_IDX = getattr(_feat496_mod, "AA_TO_IDX", {a: i for i, a in enumerate(_AA_LIST)})
+_RED7_GROUPS = ["AGV", "ILFP", "YMTS", "HNQW", "RK", "DE", "C"]
+_RED7_MAP = {ch: gi for gi, grp in enumerate(_RED7_GROUPS) for ch in grp}
+_CTD_PROPS = [
+    ("RKEDQN", "GASTPHY", "CLVIMFW"),
+    ("GASTPDC", "NVEQIL", "MHKFRYW"),
+    ("LIFWCMVY", "PATGS", "HQRKNED"),
+    ("GASDT", "CPNVEQIL", "KMHFRYW"),
+    ("KR", "ANCQGHILMFPSTWYV", "DE"),
+    ("EALMQKRH", "VIYCWFT", "GNPSD"),
+    ("ALFCGIVW", "RKQEND", "MPSTHY"),
+]
+_CTD_LUT = np.zeros((7, 20), dtype=np.int32)
+for _pi, (_g0, _g1, _g2) in enumerate(_CTD_PROPS):
+    for _ch in _g0: _CTD_LUT[_pi, _AA_TO_IDX[_ch]] = 0
+    for _ch in _g1: _CTD_LUT[_pi, _AA_TO_IDX[_ch]] = 1
+    for _ch in _g2: _CTD_LUT[_pi, _AA_TO_IDX[_ch]] = 2
+
+cdhit40_model_path = BASE_V2 / "models/phytoguarddl_cdhit40_deepfeat_1156d.pkl"
+cdhit40_bundle = joblib.load(cdhit40_model_path) if cdhit40_model_path.exists() else None
+if cdhit40_bundle is not None:
+    print(f"  Loaded CD-HIT 40% Remote-Homolog Engine (1,156-D + RBF-SVM). 10-Fold AUROC: {cdhit40_bundle['cv_metrics']['auroc']:.4f}")
+
+
+def extract_1156d_vector(seq: str, base496: Optional[np.ndarray] = None) -> np.ndarray:
+    if base496 is None:
+        base496 = extract_496d_vector(seq)
+    idxs = np.array([_AA_TO_IDX[c] for c in seq if c in _AA_TO_IDX], dtype=np.int32)
+    L = max(1, len(idxs))
+    img1 = np.zeros((20, 20), dtype=np.float32)
+    img2 = np.zeros((20, 20), dtype=np.float32)
+    if L > 2:
+        np.add.at(img1, (idxs[:-2], idxs[2:]), 1.0)
+        img1 /= float(L - 2)
+    if L > 4:
+        np.add.at(img2, (idxs[:-4], idxs[4:]), 1.0)
+        img2 /= float(L - 4)
+    nmb = np.zeros(120, dtype=np.float32)
+    norm_scales = cdhit40_bundle["norm_scales"] if cdhit40_bundle is not None else np.zeros((8, 20), dtype=np.float32)
+    if L > 16:
+        S = norm_scales[:, idxs]
+        for lag in range(1, 16):
+            nmb[(lag - 1) * 8 : lag * 8] = (S[:, :-lag] * S[:, lag:]).mean(axis=1)
+    tpc = np.zeros(343, dtype=np.float32)
+    if L >= 3:
+        r7 = np.array([_RED7_MAP.get(_AA_LIST[i], 0) for i in idxs], dtype=np.int32)
+        codes = r7[:-2] * 49 + r7[1:-1] * 7 + r7[2:]
+        tpc = np.bincount(codes, minlength=343).astype(np.float32) / float(L - 2)
+    ctd = np.zeros(147, dtype=np.float32)
+    off = 0
+    for pi in range(7):
+        g = _CTD_LUT[pi, idxs]
+        for c in range(3):
+            ctd[off + c] = float((g == c).sum()) / L
+        off += 3
+        if L > 1:
+            g1, g2 = g[:-1], g[1:]
+            denom = float(L - 1)
+            ctd[off + 0] = float((((g1 == 0) & (g2 == 1)) | ((g1 == 1) & (g2 == 0))).sum()) / denom
+            ctd[off + 1] = float((((g1 == 0) & (g2 == 2)) | ((g1 == 2) & (g2 == 0))).sum()) / denom
+            ctd[off + 2] = float((((g1 == 1) & (g2 == 2)) | ((g1 == 2) & (g2 == 1))).sum()) / denom
+        off += 3
+        for c in range(3):
+            pos = np.where(g == c)[0]
+            m = len(pos)
+            if m > 0:
+                q_idx = [0, max(0, int(0.25 * m) - 1), max(0, int(0.50 * m) - 1), max(0, int(0.75 * m) - 1), m - 1]
+                for qi, idx_pos in enumerate(q_idx):
+                    ctd[off + qi] = float(pos[idx_pos] + 1) / L
+            off += 5
+    ck_sum = np.concatenate([np.diag(img1), np.diag(img2), img1.sum(axis=1)[:5], img2.sum(axis=1)[:5]]).astype(np.float32)
+    return np.concatenate([base496.astype(np.float32), nmb, tpc, ctd, ck_sum]).astype(np.float32)
+
+
+def _score_cdhit40_1156d_batch(X1156: np.ndarray):
+    ms = cdhit40_bundle["models"]
+    p_xgb = ms["xgb"].predict_proba(X1156)[:, 1]
+    p_hgb = ms["hgb"].predict_proba(X1156)[:, 1]
+    p_et = ms["et"].predict_proba(X1156)[:, 1]
+    p_svm = ms["svm"].predict_proba(X1156)[:, 1]
+    meta_X = np.column_stack([p_xgb, p_hgb, p_et, p_svm]).astype(np.float64)
+    p_raw = np.clip(cdhit40_bundle["meta_lr"].predict_proba(meta_X)[:, 1], 1e-6, 1.0 - 1e-6)
+    shift = float(cdhit40_bundle.get("prior_shift", 0.0))
+    p_ens = _sp_expit(_sp_logit(p_raw) + shift)
+    return p_ens, p_xgb, p_hgb, p_et, p_svm
+
+
 # Amino Acid & Physicochemical Constants
 MW = {
     "A": 89.09, "R": 174.20, "N": 132.12, "D": 133.10, "C": 121.16,
@@ -888,7 +980,7 @@ def _build_prediction_record(name, seq_clean, ens_score, score_mlp, score_xgb, s
     }
 
 
-def predict_sequence(seq, name="query", threshold=None, mode="full", input_type="auto"):
+def predict_sequence(seq, name="query", threshold=None, mode="full", input_type="auto", engine="fast_496d"):
     if meta_lr_model is None:
         raise HTTPException(503, f"Production model unavailable: {MODEL_LOAD_ERROR or 'not loaded'}")
 
@@ -906,25 +998,37 @@ def predict_sequence(seq, name="query", threshold=None, mode="full", input_type=
         raise ValueError(f"Sequence too short ({len(seq_clean)} aa). Minimum required protein length is 30 aa.")
 
     vec496 = extract_496d_vector(seq_clean).reshape(1, -1)
+    eff_engine = "cdhit40_1156d" if (str(engine).lower() == "cdhit40_1156d" and cdhit40_bundle is not None) else "fast_496d"
+    eff_thresh = threshold if threshold is not None else (0.6000 if eff_engine == "cdhit40_1156d" else None)
 
-    score_mlp = float(mlp_model.predict_proba(scaler.transform(vec496))[0, 1])
-    score_xgb = _predict_xgb_prob(vec496)
-    score_hgb = float(hgb_model.predict_proba(vec496)[0, 1])
-    score_et = float(et_model.predict_proba(vec496)[0, 1])
-    score_rf = float(rf_model.predict_proba(vec496)[0, 1])
-    base_vec = np.array([[score_mlp, score_xgb, score_hgb, score_et, score_rf]], dtype=np.float32)
-    ens_score = float(meta_lr_model.predict_proba(base_vec)[0, 1])
-    p2_axis_probs = p2_axis_model.predict_proba(vec496)[0]
+    if eff_engine == "cdhit40_1156d":
+        X1156 = extract_1156d_vector(seq_clean, base496=vec496[0]).reshape(1, -1)
+        p_ens, p_xgb, p_hgb, p_et, p_svm = _score_cdhit40_1156d_batch(X1156)
+        ens_score = float(p_ens[0])
+        score_xgb, score_hgb, score_et = float(p_xgb[0]), float(p_hgb[0]), float(p_et[0])
+        score_mlp = float(p_svm[0])
+        score_rf = score_et
+        p2_axis_probs = p2_axis_model.predict_proba(vec496)[0]
+    else:
+        score_mlp = float(mlp_model.predict_proba(scaler.transform(vec496))[0, 1])
+        score_xgb = _predict_xgb_prob(vec496)
+        score_hgb = float(hgb_model.predict_proba(vec496)[0, 1])
+        score_et = float(et_model.predict_proba(vec496)[0, 1])
+        score_rf = float(rf_model.predict_proba(vec496)[0, 1])
+        base_vec = np.array([[score_mlp, score_xgb, score_hgb, score_et, score_rf]], dtype=np.float32)
+        ens_score = float(meta_lr_model.predict_proba(base_vec)[0, 1])
+        p2_axis_probs = p2_axis_model.predict_proba(vec496)[0]
 
     attribution, active_motifs = _compute_attribution_and_motifs(vec496, ens_score)
-    rec = _build_prediction_record(name, seq_clean, ens_score, score_mlp, score_xgb, score_hgb, score_et, score_rf, p2_axis_probs, thresh_override=threshold, mode=mode, attribution=attribution, active_motifs=active_motifs)
+    rec = _build_prediction_record(name, seq_clean, ens_score, score_mlp, score_xgb, score_hgb, score_et, score_rf, p2_axis_probs, thresh_override=eff_thresh, mode=mode, attribution=attribution, active_motifs=active_motifs)
+    rec["engine"] = eff_engine
     rec["input_molecule"] = "Nucleotide (CDS/mRNA Auto-Translated)" if trans_info else "Protein"
     if trans_info:
         rec["translation_info"] = trans_info
     return rec
 
 
-def predict_sequence_batch(records, threshold=None, mode="full", input_type="auto", progress_cb=None):
+def predict_sequence_batch(records, threshold=None, mode="full", input_type="auto", progress_cb=None, engine="fast_496d"):
     """Vectorized batch inference for fast multi-FASTA and 50,000-sequence whole-proteome screening."""
     if meta_lr_model is None:
         raise HTTPException(503, f"Production model unavailable: {MODEL_LOAD_ERROR or 'not loaded'}")
@@ -965,8 +1069,16 @@ def predict_sequence_batch(records, threshold=None, mode="full", input_type="aut
         chunk_size = 1000
         for start in range(0, len(valid_seqs), chunk_size):
             end = min(len(valid_seqs), start + chunk_size)
+            eff_engine = "cdhit40_1156d" if (str(engine).lower() == "cdhit40_1156d" and cdhit40_bundle is not None) else "fast_496d"
+            eff_thresh = threshold if threshold is not None else (0.6000 if eff_engine == "cdhit40_1156d" else None)
             X_blk = np.vstack([extract_496d_vector(s) for s in valid_seqs[start:end]]).astype(np.float32)
-            if meta_lr_model is not None:
+            if eff_engine == "cdhit40_1156d":
+                X1156_blk = np.vstack([extract_1156d_vector(valid_seqs[start + k], base496=X_blk[k]) for k in range(end - start)]).astype(np.float32)
+                p_ens, p_xgb, p_hgb, p_et, p_svm = _score_cdhit40_1156d_batch(X1156_blk)
+                p_mlp = p_svm
+                p_rf = p_et
+                p2_probs = p2_axis_model.predict_proba(X_blk)
+            elif meta_lr_model is not None:
                 p_mlp = mlp_model.predict_proba(scaler.transform(X_blk))[:, 1]
                 p_xgb = _predict_xgb_prob_batch(X_blk)
                 p_hgb = hgb_model.predict_proba(X_blk)[:, 1]
@@ -989,7 +1101,7 @@ def predict_sequence_batch(records, threshold=None, mode="full", input_type="aut
                     valid_names[start + k], valid_seqs[start + k],
                     float(p_ens[k]), float(p_mlp[k]), float(p_xgb[k]),
                     float(p_hgb[k]), float(p_et[k]), float(p_rf[k]), p2_probs[k],
-                    thresh_override=threshold, mode=mode,
+                    thresh_override=eff_thresh, mode=mode,
                     attribution=att_k, active_motifs=mot_k,
                 )
                 tr_k = valid_trans[start + k]
@@ -1083,7 +1195,7 @@ async def add_security_headers(request: Request, call_next):
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
             "font-src 'self' https://fonts.gstatic.com data:; "
             "img-src 'self' data: blob:; "
-            "connect-src 'self'; "
+            "connect-src 'self' https://alphafold.ebi.ac.uk; "
             "object-src 'none'; "
             "base-uri 'self'; "
             "frame-ancestors 'self'",
@@ -1098,6 +1210,7 @@ class PredictRequest(BaseModel):
     threshold: Optional[float] = None
     mode: Optional[str] = "full"
     input_type: Optional[str] = "auto"
+    engine: Optional[str] = "fast_496d"
 
 
 class BatchRequest(BaseModel):
@@ -1106,6 +1219,7 @@ class BatchRequest(BaseModel):
     threshold: Optional[float] = None
     mode: Optional[str] = "full"
     input_type: Optional[str] = "auto"
+    engine: Optional[str] = "fast_496d"
     async_mode: Optional[bool] = False
 
 
@@ -1379,6 +1493,7 @@ def predict_endpoint(req: PredictRequest, request: Request, background_tasks: Ba
             threshold=req.threshold,
             mode=req.mode or "full",
             input_type=req.input_type or "auto",
+            engine=req.engine or "fast_496d",
         )
         record_sequence_telemetry(1, 1)
         if email_val:
@@ -1413,7 +1528,7 @@ def _finalize_batch_job_payload(job_id: str, results: List[Dict[str, Any]], elap
     }
 
 
-def _run_async_batch_job(job_id: str, records, threshold, mode, input_type, email):
+def _run_async_batch_job(job_id: str, records, threshold, mode, input_type, email, engine="fast_496d"):
     t0 = time.time()
     job_file = JOBS_DIR / f"{job_id}.json"
 
@@ -1426,7 +1541,7 @@ def _run_async_batch_job(job_id: str, records, threshold, mode, input_type, emai
 
     try:
         with _ASYNC_JOB_SEMAPHORE:
-            results, _ = predict_sequence_batch(records, threshold=threshold, mode=mode, input_type=input_type, progress_cb=_on_progress)
+            results, _ = predict_sequence_batch(records, threshold=threshold, mode=mode, input_type=input_type, progress_cb=_on_progress, engine=engine)
             job_data = _finalize_batch_job_payload(job_id, results, time.time() - t0)
     except Exception as exc:
         print(f"  ❌ Async batch job {job_id} failed: {exc}")
@@ -1974,6 +2089,23 @@ def server_info_endpoint():
         }
     }
 
+
+
+
+@app.get("/assets/3Dmol-min.js")
+async def serve_3dmol_js():
+    p = BASE / "webserver/assets/3Dmol-min.js"
+    if not p.exists():
+        raise HTTPException(status_code=404, detail="3Dmol-min.js not found")
+    return FileResponse(str(p), media_type="application/javascript")
+
+
+@app.get("/download/sample/{kind}")
+async def download_sample_kind(kind: str):
+    k = kind.lower().strip()
+    if k in ("cds", "dna", "mrna"):
+        return FileResponse(str(SAMPLE_CDS_FILE), filename="sample_cds_dreb1a.fasta", media_type="text/plain")
+    return FileResponse(str(SAMPLE_FASTA_FILE), filename="sample_proteins.fasta", media_type="text/plain")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
