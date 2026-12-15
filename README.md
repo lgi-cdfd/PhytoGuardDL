@@ -2,7 +2,7 @@
 
 [![Live Portal](https://img.shields.io/badge/Web%20Server-phytoguarddl.cdfd.org.in-7A1629)](https://phytoguarddl.cdfd.org.in)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25237770.svg)](https://doi.org/10.5281/zenodo.25237770)
-[![Release](https://img.shields.io/badge/Release-v1.0.0-0F766E)](https://github.com/lgi-cdfd/PhytoGuardDL/releases/tag/v1.0.0)
+[![Release](https://img.shields.io/badge/Release-v1.0.1-0F766E)](https://github.com/lgi-cdfd/PhytoGuardDL/releases/tag/v1.0.1)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0284C7.svg)](LICENSE)
 
 **Live Open-Access Web Server (HTTPS, login-free, cookie-free):** https://phytoguarddl.cdfd.org.in  
@@ -39,10 +39,10 @@ cd PhytoGuardDL
 ```
 
 ### Step 2: Download Trained Model Checkpoints & Benchmarks
-Download the trained CPU checkpoints from the permanent Zenodo archive (https://doi.org/10.5281/zenodo.25237770) or [GitHub Release `v1.0.0`](https://github.com/lgi-cdfd/PhytoGuardDL/releases/tag/v1.0.0) into `models/`:
+Download the trained CPU checkpoints from the permanent Zenodo archive (https://doi.org/10.5281/zenodo.25237770) or [GitHub Release `v1.0.1`](https://github.com/lgi-cdfd/PhytoGuardDL/releases/tag/v1.0.1) into `models/`:
 - `models/phytoguarddl_stress_defense_production_ensemble.pkl` (`1.70 GiB` / `1,737 MB`, Fast `496-D` engine)
-- `models/phytoguarddl_cdhit40_deepfeat_1156d.pkl` (`8.97 MB`, Remote-Homolog `CD-HIT 40%` engine — [direct download](https://github.com/lgi-cdfd/PhytoGuardDL/releases/download/v1.0.0/phytoguarddl_cdhit40_deepfeat_1156d.pkl))
-- `PhytoGuardDL_Supplementary_35_Benchmarks.zip` (all 35 supplementary benchmark & audit tables — [direct download](https://github.com/lgi-cdfd/PhytoGuardDL/releases/download/v1.0.0/PhytoGuardDL_Supplementary_35_Benchmarks.zip))
+- `models/phytoguarddl_cdhit40_deepfeat_1156d.pkl` (`8.97 MB`, Remote-Homolog `CD-HIT 40%` engine — [direct download](https://github.com/lgi-cdfd/PhytoGuardDL/releases/download/v1.0.1/phytoguarddl_cdhit40_deepfeat_1156d.pkl))
+- `PhytoGuardDL_Supplementary_35_Benchmarks.zip` (all 35 supplementary benchmark & audit tables — [direct download](https://github.com/lgi-cdfd/PhytoGuardDL/releases/download/v1.0.1/PhytoGuardDL_Supplementary_35_Benchmarks.zip))
 
 Verify integrity with `sha256sum -c CHECKSUMS.sha256`.
 
@@ -97,7 +97,7 @@ If you use **PhytoGuardDL** in your research, please cite:
   author    = {Eerapagula, Ramesh and Mahato, Ajay Kumar},
   title     = {PhytoGuardDL: Unified Two-Phase Deep Learning and Ensemble Stacking Web Server for Plant Stress, Immunity, and Crosstalk Gene Discovery},
   year      = {2026},
-  version   = {1.0.0},
+  version   = {1.0.1},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.25237770},
   url       = {https://doi.org/10.5281/zenodo.25237770}

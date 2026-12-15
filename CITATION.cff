@@ -2,7 +2,7 @@ cff-version: 1.2.0
 title: "PhytoGuardDL: Unified Two-Phase Deep Learning and Stacking Web Server for Plant Biotic Defense, Abiotic Stress, and Dual Crosstalk Gene Discovery"
 message: "If you use PhytoGuardDL, please cite both the Nucleic Acids Research Web Server Issue paper and the Zenodo software archive."
 type: software
-version: "1.0.0"
+version: "1.0.1"
 date-released: "2026-12-15"
 doi: "10.5281/zenodo.25237770"
 url: "https://phytoguarddl.cdfd.org.in"
