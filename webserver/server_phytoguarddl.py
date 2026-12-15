@@ -1367,15 +1367,6 @@ def serve_cdfd_jpeg():
         return FileResponse(str(CDFD_JPEG), media_type="image/jpeg")
     raise HTTPException(404, "cdfd.jpeg not found")
 
-
-@app.get("/phytoguarddl_story.gif", include_in_schema=False)
-def serve_story_gif():
-    p = BASE_V2 / "webserver/phytoguarddl_story.gif"
-    if p.exists():
-        return FileResponse(str(p), media_type="image/gif", headers={"Cache-Control": "public, max-age=3600"})
-    raise HTTPException(404, "phytoguarddl_story.gif not found")
-
-
 @app.get("/examples/sample_proteins.fasta", include_in_schema=False)
 def serve_sample_fasta_direct():
     if SAMPLE_FASTA_FILE.exists():

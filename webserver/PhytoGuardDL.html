@@ -517,13 +517,12 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
           </div>
         </div>
 
-        <!-- Interactive 3-Axis Signaling Map & Thematic HD Mechanism GIF Toggle -->
+        <!-- Interactive 3-Axis Signaling Map -->
         <div class="hero-visual-panel">
           <div class="hero-visual-head">
             <span style="font-family:var(--ff-mono);font-size:.7rem;font-weight:700;color:var(--maroon-800);">ARCHITECTURE &amp; VALIDATION</span>
             <div class="seg-switch">
               <button type="button" class="active" id="hvTabConst" onclick="switchHeroVisual('const')">3-Axis Map</button>
-              <button type="button" id="hvTabGif" onclick="switchHeroVisual('gif')">Mechanism GIF</button>
             </div>
           </div>
 
@@ -554,9 +553,6 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
                 <text x="210" y="194" text-anchor="middle" font-size="8.8" fill="#7C3AED">MAPK · WRKY · ROS</text>
               </g>
             </svg>
-          </div>
-          <div id="hvPaneGif" style="display:none;background:#FAF8F8;border:1px solid var(--border);border-radius:10px;overflow:hidden;">
-            <img src="/phytoguarddl_story.gif?v=3" alt="PhytoGuardDL thematic HD animated inference mechanism" style="width:100%;height:auto;display:block;cursor:zoom-in;" onclick="window.open(this.src,'_blank')"/>
           </div>
 
           <div class="hero-kpi-strip">
@@ -1467,7 +1463,7 @@ function switchHeroVisual(which){
   document.getElementById('hvTabConst').classList.toggle('active',which==='const');
   document.getElementById('hvTabGif').classList.toggle('active',which==='gif');
   document.getElementById('hvPaneConst').style.display=which==='const'?'block':'none';
-  document.getElementById('hvPaneGif').style.display=which==='gif'?'block':'none';
+  const _gp=document.getElementById('hvPaneGif');if(_gp)_gp.style.display='none';
 }
 function quickRunOnOverview(key){navigateTo('predict');exitComparator();loadSingleExample(key);setTimeout(()=>runSmartPrediction(),140);}
 function launchDemoWorkflow(){navigateTo('predict');exitComparator();loadMultiDemo();setTimeout(()=>runSmartPrediction(),160);}
