@@ -1,24 +1,25 @@
 cff-version: 1.2.0
-title: "PhytoGuardDL: Unified Two-Phase Deep Learning and Ensemble Stacking Web Server for Plant Stress, Immunity, and Crosstalk Gene Discovery"
-message: "If you use PhytoGuardDL, its web server, trained ensemble weights, or benchmark tables, please cite this release."
+title: "PhytoGuardDL: Unified Two-Phase Deep Learning and Stacking Web Server for Plant Biotic Defense, Abiotic Stress, and Dual Crosstalk Gene Discovery"
+message: "If you use PhytoGuardDL, please cite both the Nucleic Acids Research Web Server Issue paper and the Zenodo software archive."
 type: software
 version: "1.0.0"
-date-released: "2026-12-03"
-license: "MIT"
+date-released: "2026-12-15"
+doi: "10.5281/zenodo.25237770"
+url: "https://phytoguarddl.cdfd.org.in"
 repository-code: "https://github.com/lgi-cdfd/PhytoGuardDL"
+license: MIT
 authors:
   - family-names: "Eerapagula"
     given-names: "Ramesh"
-    affiliation: "Laboratory of Genome Informatics, Centre for DNA Fingerprinting and Diagnostics (CDFD), Hyderabad 500039, India"
+    affiliation: "Laboratory of Genome Informatics, BRIC-CDFD, Hyderabad, India"
   - family-names: "Mahato"
     given-names: "Ajay Kumar"
-    email: "akmlgi2021@gmail.com"
-    affiliation: "Laboratory of Genome Informatics, Centre for DNA Fingerprinting and Diagnostics (CDFD), Hyderabad 500039, India"
+    email: "akmahato@cdfd.org.in"
+    affiliation: "Laboratory of Genome Informatics, BRIC-CDFD, Hyderabad, India"
 keywords:
   - plant immunity
   - abiotic stress
-  - biotic defense
-  - dual crosstalk
+  - biotic-abiotic crosstalk
   - deep learning
   - ensemble stacking
   - ESM-2
