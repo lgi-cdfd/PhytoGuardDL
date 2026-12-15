@@ -1,12 +1,12 @@
 # PhytoGuardDL: Unified Deep Learning & Stacking Web Server for Plant Biotic Defense, Abiotic Stress, and Crosstalk Discovery
 
 [![Live Portal](https://img.shields.io/badge/Web%20Server-phytoguarddl.cdfd.org.in-7A1629)](https://phytoguarddl.cdfd.org.in)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25237770.svg)](https://doi.org/10.5281/zenodo.25237770)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25237769.svg)](https://doi.org/10.5281/zenodo.25237769)
 [![Release](https://img.shields.io/badge/Release-v1.0.1-0F766E)](https://github.com/lgi-cdfd/PhytoGuardDL/releases/tag/v1.0.1)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0284C7.svg)](LICENSE)
 
 **Live Open-Access Web Server (HTTPS, login-free, cookie-free):** https://phytoguarddl.cdfd.org.in  
-**Permanent Zenodo Archive (DOI):** https://doi.org/10.5281/zenodo.25237770 (`https://zenodo.org/records/25237770`)  
+**Permanent Zenodo Archive (DOI):** https://doi.org/10.5281/zenodo.25237769 (`https://zenodo.org/records/25238687`)  
 **Laboratory of Genome Informatics**, BRIC-Centre for DNA Fingerprinting and Diagnostics (CDFD), Hyderabad 500039, India  
 **Correspondence:** Dr. Ajay Kumar Mahato (`akmahato@cdfd.org.in`) | **Portal Support:** `akmlgi2021@gmail.com`
 
@@ -39,7 +39,7 @@ cd PhytoGuardDL
 ```
 
 ### Step 2: Download Trained Model Checkpoints & Benchmarks
-Download the trained CPU checkpoints from the permanent Zenodo archive (https://doi.org/10.5281/zenodo.25237770) or [GitHub Release `v1.0.1`](https://github.com/lgi-cdfd/PhytoGuardDL/releases/tag/v1.0.1) into `models/`:
+Download the trained CPU checkpoints from the permanent Zenodo archive (https://doi.org/10.5281/zenodo.25237769) or [GitHub Release `v1.0.1`](https://github.com/lgi-cdfd/PhytoGuardDL/releases/tag/v1.0.1) into `models/`:
 - `models/phytoguarddl_stress_defense_production_ensemble.pkl` (`1.70 GiB` / `1,737 MB`, Fast `496-D` engine)
 - `models/phytoguarddl_cdhit40_deepfeat_1156d.pkl` (`8.97 MB`, Remote-Homolog `CD-HIT 40%` engine — [direct download](https://github.com/lgi-cdfd/PhytoGuardDL/releases/download/v1.0.1/phytoguarddl_cdhit40_deepfeat_1156d.pkl))
 - `PhytoGuardDL_Supplementary_35_Benchmarks.zip` (all 35 supplementary benchmark & audit tables — [direct download](https://github.com/lgi-cdfd/PhytoGuardDL/releases/download/v1.0.1/PhytoGuardDL_Supplementary_35_Benchmarks.zip))
@@ -90,7 +90,7 @@ python3 scripts/17_esm2_conv2d_multifeature_cdhit_5fold_10fold.py
 Released under the **MIT License** (`LICENSE`).  
 If you use **PhytoGuardDL** in your research, please cite:
 
-> Eerapagula R, Mahato AK (2026) *PhytoGuardDL: A Unified Two-Phase Deep Learning and Stacking Web Server for Plant Biotic Defense, Abiotic Stress, and Dual Crosstalk Gene Discovery.* Nucleic Acids Research (Web Server Issue, submitted). Permanent software & benchmark archive: https://doi.org/10.5281/zenodo.25237770.
+> Eerapagula R, Mahato AK (2026) *PhytoGuardDL: A Unified Two-Phase Deep Learning and Stacking Web Server for Plant Biotic Defense, Abiotic Stress, and Dual Crosstalk Gene Discovery.* Nucleic Acids Research (Web Server Issue, submitted). Permanent software & benchmark archive: https://doi.org/10.5281/zenodo.25237769.
 
 ```bibtex
 @software{Eerapagula2026_PhytoGuardDL,
@@ -99,7 +99,7 @@ If you use **PhytoGuardDL** in your research, please cite:
   year      = {2026},
   version   = {1.0.1},
   publisher = {Zenodo},
-  doi       = {10.5281/zenodo.25237770},
-  url       = {https://doi.org/10.5281/zenodo.25237770}
+  doi       = {10.5281/zenodo.25237769},
+  url       = {https://doi.org/10.5281/zenodo.25237769}
 }
 ```

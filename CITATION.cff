@@ -4,7 +4,7 @@ message: "If you use PhytoGuardDL, please cite both the Nucleic Acids Research W
 type: software
 version: "1.0.1"
 date-released: "2026-12-15"
-doi: "10.5281/zenodo.25237770"
+doi: "10.5281/zenodo.25237769"
 url: "https://phytoguarddl.cdfd.org.in"
 repository-code: "https://github.com/lgi-cdfd/PhytoGuardDL"
 license: MIT
