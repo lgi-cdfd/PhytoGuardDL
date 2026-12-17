@@ -394,6 +394,93 @@ def extract_1156d_vector(seq: str, base496: Optional[np.ndarray] = None) -> np.n
     return np.concatenate([base496.astype(np.float32), nmb, tpc, ctd, ck_sum]).astype(np.float32)
 
 
+
+# --- Optional Internal NVIDIA A100 ESM-2 650M GPU Worker Offload ---
+import urllib.request as _urlreq
+import urllib.error as _urlerr
+
+GPU_WORKER_URL = os.environ.get("PHYTOGUARD_GPU_URL", "").rstrip("/")
+GPU_WORKER_TOKEN = os.environ.get("PHYTOGUARD_GPU_TOKEN", "")
+GPU_MAX_BATCH = 1000
+_gpu_status_cache = {"ts": 0.0, "data": {"online": False, "engine": "esm2_650m_gpu", "gpu": "offline", "threshold": 0.4850}}
+
+def _get_gpu_worker_status(force: bool = False):
+    now = time.time()
+    if not force and (now - _gpu_status_cache["ts"]) < 30.0:
+        return _gpu_status_cache["data"]
+    if not GPU_WORKER_URL or not GPU_WORKER_TOKEN:
+        data = {"online": False, "engine": "esm2_650m_gpu", "gpu": "unconfigured", "threshold": 0.4850}
+        _gpu_status_cache["ts"] = now
+        _gpu_status_cache["data"] = data
+        return data
+    try:
+        req = _urlreq.Request(
+            f"{GPU_WORKER_URL}/health",
+            headers={"X-PhytoGuard-Token": GPU_WORKER_TOKEN, "Accept": "application/json"},
+            method="GET",
+        )
+        with _urlreq.urlopen(req, timeout=2.5) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        data = {
+            "online": payload.get("status") == "ok",
+            "engine": "esm2_650m_gpu",
+            "backbone": payload.get("backbone", "esm2_t33_650M_UR50D"),
+            "embedding_dim": payload.get("embedding_dim", 5120),
+            "gpu": payload.get("gpu", "NVIDIA A100-SXM4-40GB"),
+            "vram_used_mb": payload.get("vram_used_mb", 0.0),
+            "threshold": float(payload.get("threshold", 0.4850)),
+            "cv_metrics": payload.get("cv_metrics", {}),
+        }
+    except Exception:
+        data = {"online": False, "engine": "esm2_650m_gpu", "gpu": "offline (auto-CPU fallback)", "threshold": 0.4850}
+    _gpu_status_cache["ts"] = now
+    _gpu_status_cache["data"] = data
+    return data
+
+def _call_gpu_worker_infer(seq_pairs):
+    """Send [(name, seq_clean), ...] to internal A100 ESM-2 650M worker in chunks of 100."""
+    if not GPU_WORKER_URL or not GPU_WORKER_TOKEN:
+        raise RuntimeError("GPU worker not configured")
+    all_ens, all_mlp, all_xgb, all_hgb, all_et, all_rf, all_p2 = [], [], [], [], [], [], []
+    gpu_name = "NVIDIA A100-SXM4-40GB"
+    gpu_thresh = 0.4850
+    total_ms = 0.0
+    chunk_sz = 100
+    for i in range(0, len(seq_pairs), chunk_sz):
+        chunk = seq_pairs[i:i + chunk_sz]
+        body = json.dumps({"sequences": [{"name": n, "sequence": s} for n, s in chunk]}).encode("utf-8")
+        req = _urlreq.Request(
+            f"{GPU_WORKER_URL}/infer",
+            data=body,
+            headers={"Content-Type": "application/json", "X-PhytoGuard-Token": GPU_WORKER_TOKEN},
+            method="POST",
+        )
+        with _urlreq.urlopen(req, timeout=120.0) as resp:
+            res = json.loads(resp.read().decode("utf-8"))
+        all_ens.extend(res["p_ens"])
+        all_mlp.extend(res["p_mlp"])
+        all_xgb.extend(res["p_xgb"])
+        all_hgb.extend(res["p_hgb"])
+        all_et.extend(res["p_et"])
+        all_rf.extend(res["p_rf"])
+        all_p2.extend(res["p2_probs"])
+        gpu_name = res.get("gpu", gpu_name)
+        gpu_thresh = float(res.get("threshold", gpu_thresh))
+        total_ms += float(res.get("elapsed_ms", 0.0))
+    return (
+        np.array(all_ens, dtype=np.float32),
+        np.array(all_mlp, dtype=np.float32),
+        np.array(all_xgb, dtype=np.float32),
+        np.array(all_hgb, dtype=np.float32),
+        np.array(all_et, dtype=np.float32),
+        np.array(all_rf, dtype=np.float32),
+        np.array(all_p2, dtype=np.float32),
+        gpu_thresh,
+        gpu_name,
+        round(total_ms, 2),
+    )
+
+
 def _score_cdhit40_1156d_batch(X1156: np.ndarray):
     ms = cdhit40_bundle["models"]
     p_xgb = ms["xgb"].predict_proba(X1156)[:, 1]
@@ -998,10 +1085,34 @@ def predict_sequence(seq, name="query", threshold=None, mode="full", input_type=
         raise ValueError(f"Sequence too short ({len(seq_clean)} aa). Minimum required protein length is 30 aa.")
 
     vec496 = extract_496d_vector(seq_clean).reshape(1, -1)
-    eff_engine = "cdhit40_1156d" if (str(engine).lower() == "cdhit40_1156d" and cdhit40_bundle is not None) else "fast_496d"
-    eff_thresh = threshold if threshold is not None else (0.6000 if eff_engine == "cdhit40_1156d" else None)
+    req_eng = str(engine or "fast_496d").lower()
+    gpu_node_used = None
+    gpu_elapsed_ms = None
+    gpu_fallback = False
 
-    if eff_engine == "cdhit40_1156d":
+    if req_eng == "esm2_650m_gpu":
+        try:
+            p_ens, p_mlp, p_xgb, p_hgb, p_et, p_rf, p2_arr, gpu_thresh, gpu_node_used, gpu_elapsed_ms = _call_gpu_worker_infer([(name, seq_clean)])
+            eff_engine = "esm2_650m_gpu"
+            eff_thresh = threshold if threshold is not None else gpu_thresh
+            ens_score = float(p_ens[0])
+            score_mlp, score_xgb, score_hgb, score_et, score_rf = float(p_mlp[0]), float(p_xgb[0]), float(p_hgb[0]), float(p_et[0]), float(p_rf[0])
+            p2_axis_probs = p2_arr[0]
+        except Exception:
+            gpu_fallback = True
+            eff_engine = "fast_496d"
+            eff_thresh = threshold
+            score_mlp = float(mlp_model.predict_proba(scaler.transform(vec496))[0, 1])
+            score_xgb = _predict_xgb_prob(vec496)
+            score_hgb = float(hgb_model.predict_proba(vec496)[0, 1])
+            score_et = float(et_model.predict_proba(vec496)[0, 1])
+            score_rf = float(rf_model.predict_proba(vec496)[0, 1])
+            base_vec = np.array([[score_mlp, score_xgb, score_hgb, score_et, score_rf]], dtype=np.float32)
+            ens_score = float(meta_lr_model.predict_proba(base_vec)[0, 1])
+            p2_axis_probs = p2_axis_model.predict_proba(vec496)[0]
+    elif req_eng == "cdhit40_1156d" and cdhit40_bundle is not None:
+        eff_engine = "cdhit40_1156d"
+        eff_thresh = threshold if threshold is not None else 0.6000
         X1156 = extract_1156d_vector(seq_clean, base496=vec496[0]).reshape(1, -1)
         p_ens, p_xgb, p_hgb, p_et, p_svm = _score_cdhit40_1156d_batch(X1156)
         ens_score = float(p_ens[0])
@@ -1010,6 +1121,8 @@ def predict_sequence(seq, name="query", threshold=None, mode="full", input_type=
         score_rf = score_et
         p2_axis_probs = p2_axis_model.predict_proba(vec496)[0]
     else:
+        eff_engine = "fast_496d"
+        eff_thresh = threshold
         score_mlp = float(mlp_model.predict_proba(scaler.transform(vec496))[0, 1])
         score_xgb = _predict_xgb_prob(vec496)
         score_hgb = float(hgb_model.predict_proba(vec496)[0, 1])
@@ -1022,6 +1135,11 @@ def predict_sequence(seq, name="query", threshold=None, mode="full", input_type=
     attribution, active_motifs = _compute_attribution_and_motifs(vec496, ens_score)
     rec = _build_prediction_record(name, seq_clean, ens_score, score_mlp, score_xgb, score_hgb, score_et, score_rf, p2_axis_probs, thresh_override=eff_thresh, mode=mode, attribution=attribution, active_motifs=active_motifs)
     rec["engine"] = eff_engine
+    if gpu_node_used:
+        rec["gpu_node"] = f"{gpu_node_used} (ESM-2 650M · 5,120-D)"
+        rec["gpu_elapsed_ms"] = gpu_elapsed_ms
+    if gpu_fallback:
+        rec["gpu_fallback"] = True
     rec["input_molecule"] = "Nucleotide (CDS/mRNA Auto-Translated)" if trans_info else "Protein"
     if trans_info:
         rec["translation_info"] = trans_info
@@ -1069,16 +1187,39 @@ def predict_sequence_batch(records, threshold=None, mode="full", input_type="aut
         chunk_size = 1000
         for start in range(0, len(valid_seqs), chunk_size):
             end = min(len(valid_seqs), start + chunk_size)
-            eff_engine = "cdhit40_1156d" if (str(engine).lower() == "cdhit40_1156d" and cdhit40_bundle is not None) else "fast_496d"
-            eff_thresh = threshold if threshold is not None else (0.6000 if eff_engine == "cdhit40_1156d" else None)
+            req_eng = str(engine or "fast_496d").lower()
+            gpu_node_blk = None
+            gpu_fb_blk = False
             X_blk = np.vstack([extract_496d_vector(s) for s in valid_seqs[start:end]]).astype(np.float32)
-            if eff_engine == "cdhit40_1156d":
+            if req_eng == "esm2_650m_gpu" and len(valid_seqs) <= GPU_MAX_BATCH:
+                try:
+                    pairs_blk = list(zip(valid_names[start:end], valid_seqs[start:end]))
+                    p_ens, p_mlp, p_xgb, p_hgb, p_et, p_rf, p2_probs, gpu_thresh, gpu_node_blk, _ = _call_gpu_worker_infer(pairs_blk)
+                    eff_engine = "esm2_650m_gpu"
+                    eff_thresh = threshold if threshold is not None else gpu_thresh
+                except Exception:
+                    gpu_fb_blk = True
+                    eff_engine = "fast_496d"
+                    eff_thresh = threshold
+                    p_mlp = mlp_model.predict_proba(scaler.transform(X_blk))[:, 1]
+                    p_xgb = _predict_xgb_prob_batch(X_blk)
+                    p_hgb = hgb_model.predict_proba(X_blk)[:, 1]
+                    p_et = et_model.predict_proba(X_blk)[:, 1]
+                    p_rf = rf_model.predict_proba(X_blk)[:, 1]
+                    meta_X = np.column_stack([p_mlp, p_xgb, p_hgb, p_et, p_rf]).astype(np.float32)
+                    p_ens = meta_lr_model.predict_proba(meta_X)[:, 1]
+                    p2_probs = p2_axis_model.predict_proba(X_blk)
+            elif req_eng == "cdhit40_1156d" and cdhit40_bundle is not None:
+                eff_engine = "cdhit40_1156d"
+                eff_thresh = threshold if threshold is not None else 0.6000
                 X1156_blk = np.vstack([extract_1156d_vector(valid_seqs[start + k], base496=X_blk[k]) for k in range(end - start)]).astype(np.float32)
                 p_ens, p_xgb, p_hgb, p_et, p_svm = _score_cdhit40_1156d_batch(X1156_blk)
                 p_mlp = p_svm
                 p_rf = p_et
                 p2_probs = p2_axis_model.predict_proba(X_blk)
             elif meta_lr_model is not None:
+                eff_engine = "fast_496d"
+                eff_thresh = threshold
                 p_mlp = mlp_model.predict_proba(scaler.transform(X_blk))[:, 1]
                 p_xgb = _predict_xgb_prob_batch(X_blk)
                 p_hgb = hgb_model.predict_proba(X_blk)[:, 1]
@@ -1104,6 +1245,11 @@ def predict_sequence_batch(records, threshold=None, mode="full", input_type="aut
                     thresh_override=eff_thresh, mode=mode,
                     attribution=att_k, active_motifs=mot_k,
                 )
+                rec_k["engine"] = eff_engine
+                if gpu_node_blk:
+                    rec_k["gpu_node"] = f"{gpu_node_blk} (ESM-2 650M · 5,120-D)"
+                if gpu_fb_blk:
+                    rec_k["gpu_fallback"] = True
                 tr_k = valid_trans[start + k]
                 rec_k["input_molecule"] = "Nucleotide (CDS/mRNA Auto-Translated)" if tr_k else "Protein"
                 if tr_k:
@@ -1119,7 +1265,7 @@ def predict_sequence_batch(records, threshold=None, mode="full", input_type="aut
 # FastAPI Application
 app = FastAPI(
     title="PhytoGuardDL REST API",
-    description="Open-access REST API for two-phase plant biotic defense, abiotic stress, and dual crosstalk gene discovery (496-D 5-model stacking ensemble).",
+    description="Open-access REST API for two-phase plant biotic defense, abiotic stress, and dual crosstalk gene discovery (Fast 496-D CPU, Remote-Homolog CD-HIT 40% 1,156-D CPU, and Live NVIDIA A100 ESM-2 650M GPU).",
     version="1.0",
     docs_url=None,
     redoc_url=None,
@@ -1318,8 +1464,8 @@ def health():
     return {
         "status": "online",
         "version": "1.0",
-        "live_server_engine": "PhytoGuardDL Production 5-Model 496-D Stacking Ensemble",
-        "offline_gpu_benchmark": "ESM-2 (650M) Hybrid Ensemble (AUROC 0.9911, Acc 97.03%, MCC 0.9335)",
+        "live_server_engine": "PhytoGuardDL Tri-Engine (Fast 496-D CPU + CD-HIT 40% 1,156-D CPU + Live A100 ESM-2 650M GPU)",
+        "esm2_gpu_benchmark": "Live A100 ESM-2 650M (5-Fold OOF AUROC 0.9764, CD-HIT 40% 0.9021; 13-Species Hybrid AUROC 0.9911, MCC 0.9335)",
         "threshold": round(deploy_threshold, 4),
         "heldout_auroc": 0.9708,
         "heldout_auprc": 0.9587,
@@ -1337,6 +1483,7 @@ def health():
         "max_batch_sequences": 50000,
         "async_queue_threshold": 1000,
         "cds_auto_translation": True,
+        "gpu_worker": _get_gpu_worker_status(),
         **get_usage_metrics(),
     }
 
@@ -1572,7 +1719,7 @@ def batch_predict_endpoint(req: BatchRequest, request: Request, background_tasks
     if bool(req.async_mode) or len(records) > 1000:
         with open(job_file, "w", encoding="utf-8") as f:
             json.dump({"job_id": job_id, "status": "running", "processed": 0, "total": len(records)}, f)
-        background_tasks.add_task(_run_async_batch_job, job_id, records, req.threshold, mode_val, in_type, email_val)
+        background_tasks.add_task(_run_async_batch_job, job_id, records, req.threshold, mode_val, in_type, email_val, req.engine or "fast_496d")
         return {
             "job_id": job_id,
             "status": "running",
@@ -1583,7 +1730,7 @@ def batch_predict_endpoint(req: BatchRequest, request: Request, background_tasks
         }
 
     t0 = time.time()
-    results, errors = predict_sequence_batch(records, threshold=req.threshold, mode=mode_val, input_type=in_type)
+    results, errors = predict_sequence_batch(records, threshold=req.threshold, mode=mode_val, input_type=in_type, engine=req.engine or "fast_496d")
     if len(errors) == len(records) and len(records) > 0:
         raise HTTPException(400, errors[0])
 

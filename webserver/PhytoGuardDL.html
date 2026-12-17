@@ -557,7 +557,7 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
 
           <div class="hero-kpi-strip">
             <div class="hkpi"><div class="l">Live 496-D Engine (Held-Out)</div><div class="v">0.9708 AUROC</div><div class="s">ECE 0.0056 · 5-Fold CV 0.9610</div></div>
-            <div class="hkpi"><div class="l">Offline ESM-2 Hybrid Tier</div><div class="v" style="color:var(--maroon-700);">0.9911 AUROC</div><div class="s">CD-HIT 40% Hybrid 0.8740 AUROC</div></div>
+            <div class="hkpi"><div class="l">Live A100 ESM-2 650M GPU</div><div class="v" style="color:var(--maroon-700);">0.9911 AUROC</div><div class="s">Live OOF 0.9764 · CD-HIT 40% 0.9021</div></div>
             <div class="hkpi"><div class="l">150-Gene Zero-AT LOSO</div><div class="v" style="color:var(--amber-700);">86.0% Acc</div><div class="s">In-dist. 99.3% · PRGminer 48.0%</div></div>
             <div class="hkpi"><div class="l">NCBI GEO Transcriptomes</div><div class="v" style="color:var(--sky-700);">6 Axis Cohorts</div><div class="s">Up to 5.07× stress DEG odds</div></div>
           </div>
@@ -827,7 +827,7 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
       <button type="button" id="submitPredictBtn" class="btn btn-primary" style="padding:11px 24px;font-size:.9rem;" onclick="runSmartPrediction()">Submit Prediction →</button>
 
       <div id="advOptionsPanel" class="adv-options">
-        <div style="margin-bottom:12px;"><div style="font-size:.76rem;font-weight:700;color:var(--ink-700);margin-bottom:6px;">Inference CPU Engine</div><div class="mode-grid"><button type="button" class="method-card active" data-engine="fast_496d" onclick="setEngine('fast_496d', this)"><span class="method-radio"></span><div><div class="method-title">Fast Proteome 496-D (Default · t=0.3731)</div><div class="method-sub">5-model stack · ~228 seq/s · ideal for orthologs &amp; whole proteomes</div></div></button><button type="button" class="method-card" data-engine="cdhit40_1156d" onclick="setEngine('cdhit40_1156d', this)"><span class="method-radio"></span><div><div class="method-title">Remote-Homolog CD-HIT 40% (1,156-D · t=0.60)</div><div class="method-sub">PCA-RBF-SVM + 3 trees · boosts &lt;70% divergent non-model crops</div></div></button></div></div><div class="mode-grid"><button type="button" class="method-card active" data-mode="full" onclick="setRunMode('full', this)"><span class="method-radio"></span><div><div class="method-title">Phase I + Phase II (Recommended)</div><div class="method-sub">Screening, 3-axis classification, domains, GO &amp; KEGG</div></div></button><button type="button" class="method-card" data-mode="phase1" onclick="setRunMode('phase1', this)"><span class="method-radio"></span><div><div class="method-title">Phase I Only (Binary Screen)</div><div class="method-sub">Fast stress/defense probability screening</div></div></button></div>
+        <div style="margin-bottom:12px;"><div style="font-size:.76rem;font-weight:700;color:var(--ink-700);margin-bottom:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span>Inference Engine (CPU + Live NVIDIA A100 GPU)</span><span id="gpuEngineBadge" style="font-size:.7rem;font-weight:700;padding:2px 8px;border-radius:999px;background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;">● Checking A100 GPU…</span></div><div class="mode-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));"><button type="button" class="method-card active" data-engine="fast_496d" onclick="setEngine('fast_496d', this)"><span class="method-radio"></span><div><div class="method-title">Fast Proteome 496-D (CPU · t=0.3731)</div><div class="method-sub">5-model stack · ~228 seq/s · whole proteomes (≤50,000 seqs)</div></div></button><button type="button" class="method-card" data-engine="cdhit40_1156d" onclick="setEngine('cdhit40_1156d', this)"><span class="method-radio"></span><div><div class="method-title">Remote-Homolog CD-HIT 40% (CPU · t=0.60)</div><div class="method-sub">1,156-D + PCA-RBF-SVM · boosts &lt;70% non-model crops</div></div></button><button type="button" class="method-card" data-engine="esm2_650m_gpu" onclick="setEngine('esm2_650m_gpu', this)"><span class="method-radio"></span><div><div class="method-title">ESM-2 650M PLM (Live A100 GPU · t=0.485)</div><div class="method-sub">5,120-D multi-pool · 0.9764 OOF / 0.9021 CD-HIT 40% · saved on CPU</div></div></button></div></div><div class="mode-grid"><button type="button" class="method-card active" data-mode="full" onclick="setRunMode('full', this)"><span class="method-radio"></span><div><div class="method-title">Phase I + Phase II (Recommended)</div><div class="method-sub">Screening, 3-axis classification, domains, GO &amp; KEGG</div></div></button><button type="button" class="method-card" data-mode="phase1" onclick="setRunMode('phase1', this)"><span class="method-radio"></span><div><div class="method-title">Phase I Only (Binary Screen)</div><div class="method-sub">Fast stress/defense probability screening</div></div></button></div>
         <div class="grid-3">
           <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px 14px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;"><label for="preThreshSlider" style="font-size:.79rem;font-weight:700;color:var(--ink-950);">Decision Threshold</label><span id="preThreshVal" class="pill-tag" style="background:var(--maroon-700);color:#fff;">0.3731 (Balanced)</span></div><input id="preThreshSlider" type="range" min="0.20" max="0.85" step="0.005" value="0.3731" style="width:100%;accent-color:var(--maroon-700);cursor:pointer;" oninput="setPreThreshold(this.value)" aria-label="preThreshSlider"/><div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:7px;"><button type="button" class="ex-pill" onclick="setPreThreshold(0.25)">Sensitive (0.25)</button><button type="button" class="ex-pill" onclick="setPreThreshold(0.3731)">Balanced (0.3731)</button><button type="button" class="ex-pill" onclick="setPreThreshold(0.60)">Stringent (0.60)</button><button type="button" class="ex-pill" onclick="setPreThreshold(0.85)">Tier-1 (0.85)</button></div></div>
           <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px 14px;"><label for="inputTypeSelect" style="display:block;font-size:.79rem;font-weight:700;color:var(--ink-950);margin-bottom:6px;">Sequence Input Validation</label><select id="inputTypeSelect" onchange="setInputTypeMode(this.value)" style="width:100%;padding:8px 10px;border-radius:7px;border:1px solid var(--border-strong);background:#fff;font-size:.8rem;font-weight:600;" aria-label="inputTypeSelect"><option value="auto">Auto-Detect (Protein or CDS/mRNA 6-Frame ORF)</option><option value="protein">Strict Protein Only (Reject DNA/RNA)</option></select></div>
@@ -846,12 +846,12 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
 <main id="page-methods" class="page-view">
   <div class="container">
     <div class="ws-header">
-      <div><h1 class="ws-title">Two-Phase Architecture, Dual CPU Engines &amp; Offline GPU ESM-2 Tier</h1><p class="ws-sub">Transparent algorithmic design distinguishing the live dual-engine CPU web server (<code>496-D</code> &amp; <code>CD-HIT 40% 1,156-D</code>) from the offline GPU/DGX protein language model tier (<code>ESM-2 650M / 35M</code>).</p></div>
+      <div><h1 class="ws-title">Two-Phase Architecture: Dual CPU Engines &amp; Live NVIDIA A100 ESM-2 GPU</h1><p class="ws-sub">Transparent split-node architecture unifying two zero-queue CPU engines (<code>496-D</code> &amp; <code>CD-HIT 40% 1,156-D</code>) with a live internal NVIDIA A100 GPU protein language model worker (<code>ESM-2 650M · 5,120-D</code>), automatic CPU failover, and centralized CPU-node storage.</p></div>
     </div>
 
     <div class="grid-2" style="margin-bottom:18px;">
       <div class="card soft-card" style="padding:22px;border-top:3.5px solid var(--maroon-700);">
-        <div style="font-family:var(--ff-mono);font-size:.68rem;font-weight:700;color:var(--maroon-700);margin-bottom:4px;">LIVE WEB SERVER TIER · DUAL CPU ENGINES (ZERO GPU QUEUE)</div>
+        <div style="font-family:var(--ff-mono);font-size:.68rem;font-weight:700;color:var(--maroon-700);margin-bottom:4px;">PUBLIC CPU PORTAL · DUAL HIGH-THROUGHPUT CPU ENGINES &amp; STORAGE</div>
         <h2 style="font-family:var(--ff-serif);font-size:1.25rem;margin-bottom:8px;">Fast 496-D Stack &amp; CD-HIT 40% 1,156-D Engine</h2>
         <ul style="padding-left:18px;font-size:.84rem;color:var(--ink-700);line-height:1.72;">
           <li><strong>Engine 1 — Fast Proteome <code>496-D</code> (Default, <code>t = 0.3731</code>):</strong> 20-D AAC + 400-D DPC + 52 curated Pfam motif channels (31 Biotic + 21 Abiotic) + 24 biophysical cues stacked across 5 learners—Deep MLP (<code>256→128</code>), XGBoost (<code>d=6, 350</code>), HistGBM (<code>d=8, 300</code>), ExtraTrees (<code>d=26, 200</code>), and Random Forest (<code>d=26, 200</code>)—via Logistic Regression (<code>C = 1.0</code>). Held-out <em>N</em>=73,928: AUROC <code>0.9708</code>, AUPRC <code>0.9587</code>, ECE <code>0.0056</code>, Brier <code>0.0533</code> (~228.1 seq/s; up to <code>50,000</code> seqs async).</li>
@@ -861,11 +861,11 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
       </div>
 
       <div class="card soft-card" style="padding:22px;border-top:3.5px solid var(--sky-600);">
-        <div style="font-family:var(--ff-mono);font-size:.68rem;font-weight:700;color:var(--sky-700);margin-bottom:4px;">OFFLINE GPU / DGX TIER (GITHUB &amp; ZENODO) · PARALOG-AUDITED CORPUS</div>
+        <div style="font-family:var(--ff-mono);font-size:.68rem;font-weight:700;color:var(--sky-700);margin-bottom:4px;">LIVE NVIDIA A100 GPU WORKER (ESM-2 650M) · PARALOG-AUDITED CORPUS</div>
         <h2 style="font-family:var(--ff-serif);font-size:1.25rem;margin-bottom:8px;">ESM-2 (650M / 35M), Hybrid Conv2D &amp; OrthoFinder</h2>
         <ul style="padding-left:18px;font-size:.84rem;color:var(--ink-700);line-height:1.72;">
-          <li><strong>Offline GPU <code>ESM-2 650M</code> (<code>5,120-D</code> Mean+Max+SD+Min):</strong> Reaches <code>0.9911</code> AUROC, <code>97.03%</code> accuracy, and MCC <code>0.9335</code> via reproducible offline GPU scripts (<code>scripts/03_compute_multipool_esm2.py</code> on GitHub/Zenodo) so the public CPU portal remains free of GPU contention.</li>
-          <li><strong>Offline <code>ESM-2 35M</code> + CD-HIT 90% → 40% Hybrid:</strong> Fuses <code>ESM-2 35M</code>, PCA-RBF-SVM, Triple-Branch Gated <code>Conv2d</code> (3×20×20), <code>1,156-D</code> descriptors, and fold-strict DIAMOND alignment (<code>0.9659</code> AUROC at 90% → <code>0.8740</code> AUROC at 40%; <code>scripts/17_esm2_conv2d_...py</code>).</li>
+          <li><strong>Live NVIDIA A100 GPU <code>ESM-2 650M</code> (<code>5,120-D</code> Mean+Max+SD+Min, <code>t = 0.4850</code>):</strong> Runs live via an authenticated internal NVIDIA A100-SXM4-40GB worker (<code>0.9764</code> 5-fold OOF AUROC / <code>0.9021</code> CD-HIT 40% subset AUROC; full 13-species hybrid benchmark <code>0.9911</code> AUROC, MCC <code>0.9335</code>). All jobs and reports are stored on the CPU portal with automatic CPU fallback during GPU maintenance; reproducible scripts (<code>scripts/03_compute_multipool_esm2.py</code>) are also archived on GitHub/Zenodo.</li>
+          <li><strong>Standalone <code>ESM-2 35M</code> + CD-HIT 90% → 40% Hybrid (GitHub/Zenodo):</strong> Fuses <code>ESM-2 35M</code>, PCA-RBF-SVM, Triple-Branch Gated <code>Conv2d</code> (3×20×20), <code>1,156-D</code> descriptors, and fold-strict DIAMOND alignment (<code>0.9659</code> AUROC at 90% → <code>0.8740</code> AUROC at 40%; <code>scripts/17_esm2_conv2d_...py</code>).</li>
           <li><strong>Paralog-Decontaminated 13-Genome Expansion:</strong> <code>5,606</code> curated seeds (226 species) + <code>8,659</code> cleaned controls expanded across 13 genomes (~500 Myr, <code>369,639</code> seqs, 1:2.00 prior). Nearest-seed BLASTp resolved <code>82/479</code> mixed orthogroups (<code>8,426</code> paralog labels) → <code>57,856</code> Abiotic, <code>34,433</code> Biotic, <code>30,924</code> Dual Crosstalk, and <code>246,426</code> Basal Controls.</li>
         </ul>
       </div>
@@ -968,7 +968,7 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
 
     <div class="card" style="padding:22px;margin-bottom:18px;">
       <h3 style="font-family:var(--ff-serif);font-size:1.15rem;margin-bottom:8px;">Table 3 · Cross-Validation, Homology-Stringent &amp; Evolutionary Transfer</h3>
-      <div class="batch-table-wrap"><table class="pg-table"><thead><tr><th>Evaluation Cohort</th><th>PhytoGuardDL Production (496-D)</th><th>Offline GPU / Hybrid Benchmark</th><th>Scientific Interpretation</th></tr></thead><tbody><tr><td><strong>Held-out 20% Test (73,928 seqs)</strong></td><td>AUROC 0.9708 · AUPRC 0.9587 · ECE 0.0056</td><td>ESM-2 650M Hybrid: AUROC 0.9911 · Acc 97.03% · MCC 0.9335</td><td>Well-calibrated probability output under 1:2 proteome class balance</td></tr><tr><td><strong>Orthogroup-Strict GroupKFold (24,663 OGs)</strong></td><td>Phase I: AUROC 0.6597 · Acc 64.68% · Phase II 3-Axis: Acc 48.66% · F1 0.4362</td><td>CD-HIT 90% Hybrid: 0.9659 · CD-HIT 40%: 0.8740 AUROC</td><td>Delineates unseen gene-family discovery vs. cross-species ortholog transfer</td></tr><tr><td><strong>13-Species Leave-One-Species-Out (LOSO)</strong></td><td>Mean AUROC 0.7990 across 13 genomes (up to 0.8658 Barley)</td><td>AlphaFold v6 confirmation: DREB1A 90.7 · MPK6 96.0 pLDDT</td><td>Captures conserved stress cores across ~500 Myr land-plant evolution</td></tr></tbody></table></div>
+      <div class="batch-table-wrap"><table class="pg-table"><thead><tr><th>Evaluation Cohort</th><th>PhytoGuardDL Production (496-D)</th><th>Live A100 GPU / ESM-2 Benchmark</th><th>Scientific Interpretation</th></tr></thead><tbody><tr><td><strong>Held-out 20% Test (73,928 seqs)</strong></td><td>AUROC 0.9708 · AUPRC 0.9587 · ECE 0.0056</td><td>ESM-2 650M Hybrid: AUROC 0.9911 · Acc 97.03% · MCC 0.9335</td><td>Well-calibrated probability output under 1:2 proteome class balance</td></tr><tr><td><strong>Orthogroup-Strict GroupKFold (24,663 OGs)</strong></td><td>Phase I: AUROC 0.6597 · Acc 64.68% · Phase II 3-Axis: Acc 48.66% · F1 0.4362</td><td>CD-HIT 90% Hybrid: 0.9659 · CD-HIT 40%: 0.8740 AUROC</td><td>Delineates unseen gene-family discovery vs. cross-species ortholog transfer</td></tr><tr><td><strong>13-Species Leave-One-Species-Out (LOSO)</strong></td><td>Mean AUROC 0.7990 across 13 genomes (up to 0.8658 Barley)</td><td>AlphaFold v6 confirmation: DREB1A 90.7 · MPK6 96.0 pLDDT</td><td>Captures conserved stress cores across ~500 Myr land-plant evolution</td></tr></tbody></table></div>
     </div>
 
     <div class="grid-2" style="margin-bottom:18px;">
@@ -1076,10 +1076,11 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
 curl -s -o phytoguarddl_client.py https://phytoguarddl.cdfd.org.in/download/python-client
 curl -s -o sample_proteins.fasta https://phytoguarddl.cdfd.org.in/download/sample-fasta
 
-# 2. Check server health &amp; screen using Fast 496-D (default) or Remote-Homolog CD-HIT 40% (1,156-D)
+# 2. Check server health &amp; screen using Fast 496-D (CPU), CD-HIT 40% (CPU), or Live A100 ESM-2 650M (GPU)
 python3 phytoguarddl_client.py --url https://phytoguarddl.cdfd.org.in --health
 python3 phytoguarddl_client.py --url https://phytoguarddl.cdfd.org.in --fasta sample_proteins.fasta --out predictions_496d.tsv
-python3 phytoguarddl_client.py --url https://phytoguarddl.cdfd.org.in --fasta sample_proteins.fasta --engine cdhit40_1156d --threshold 0.60 --out predictions_cdhit40.tsv</pre>
+python3 phytoguarddl_client.py --url https://phytoguarddl.cdfd.org.in --fasta sample_proteins.fasta --engine cdhit40_1156d --threshold 0.60 --out predictions_cdhit40.tsv
+python3 phytoguarddl_client.py --url https://phytoguarddl.cdfd.org.in --fasta sample_proteins.fasta --engine esm2_650m_gpu --threshold 0.485 --out predictions_esm2_gpu.tsv</pre>
     </div>
 
     <div class="grid-2" style="margin-bottom:16px;align-items:stretch;">
@@ -1089,7 +1090,7 @@ python3 phytoguarddl_client.py --url https://phytoguarddl.cdfd.org.in --fasta sa
             <h3 style="font-size:1rem;color:var(--ink-950);">REST API Endpoints</h3>
             <div style="display:flex;gap:6px;"><a href="/docs" target="_blank" rel="noopener" class="btn btn-outline btn-xs">Swagger UI ↗</a><a href="/redoc" target="_blank" rel="noopener" class="btn btn-outline btn-xs">ReDoc ↗</a></div>
           </div>
-          <pre class="code-box">POST /api/predict              Single Protein or CDS (engine: fast_496d | cdhit40_1156d)
+          <pre class="code-box">POST /api/predict              Single Protein or CDS (engine: fast_496d | cdhit40_1156d | esm2_650m_gpu)
 POST /api/batch                Batch FASTA (up to 50,000 seqs; async &gt;1,000)
 GET  /api/job/{job_id}         Poll async job status or retrieve results
 POST /api/fetch-accessions     Resolve TAIR / UniProtKB / NCBI IDs to FASTA
@@ -1097,14 +1098,14 @@ POST /api/report/pdf           Generate Vector PDF analysis dossier
 POST /api/report/html          Generate standalone printable HTML dossier
 GET  /download/python-client   Download phytoguarddl_client.py
 GET  /download/sample-fasta    Download 5-gene reference FASTA (/download/sample-cds)
-GET  /health &amp; /api/metrics    Server health, dual-engine status &amp; live telemetry</pre>
+GET  /health &amp; /api/metrics    Server health, CPU + A100 GPU status &amp; live telemetry</pre>
         </div>
       </div>
 
       <div class="card" style="padding:20px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
         <div>
-          <h3 style="font-size:1rem;color:var(--ink-950);margin-bottom:8px;">Local CPU, Docker &amp; Offline GPU / DGX ESM-2 Tier</h3>
-          <pre class="code-box"># 1. Clone GitHub v1.0.0 &amp; place Zenodo .pkl models into models/
+          <h3 style="font-size:1rem;color:var(--ink-950);margin-bottom:8px;">Local CPU, Docker &amp; Standalone GPU / DGX ESM-2 Scripts</h3>
+          <pre class="code-box"># 1. Clone GitHub v1.0.3 &amp; place Zenodo .pkl models into models/
 git clone https://github.com/lgi-cdfd/PhytoGuardDL.git
 cd PhytoGuardDL
 pip install -r requirements.txt
@@ -1113,16 +1114,16 @@ PORT=8000 ./start_server.sh
 # 2. Docker (CPU-only)
 docker build -t phytoguarddl . &amp;&amp; docker run -p 8000:8000 -v $(pwd)/models:/app/models phytoguarddl
 
-# 3. Offline GPU / DGX ESM-2 Tier (650M: 0.9911 AUC | 35M CD-HIT 40%: 0.8740 AUC)
+# 3. Standalone GPU / DGX ESM-2 Scripts (also live on portal via --engine esm2_650m_gpu)
 pip install torch fair-esm
 python3 scripts/03_compute_multipool_esm2.py
 python3 scripts/17_esm2_conv2d_multifeature_cdhit_5fold_10fold.py</pre>
         </div>
-        <div style="font-size:.77rem;color:var(--ink-500);"><strong>Runtime Requirements:</strong> Python &ge;3.9 · 4 GB RAM · Multi-core CPU (zero GPU required for live <code>496-D</code> &amp; <code>CD-HIT 40% 1,156-D</code> engines; CUDA GPU for offline <code>ESM-2 650M / 35M</code> scripts).</div>
+        <div style="font-size:.77rem;color:var(--ink-500);"><strong>Runtime Requirements:</strong> Python &ge;3.9 · 4 GB RAM · Multi-core CPU (for local <code>496-D</code> &amp; <code>CD-HIT 40% 1,156-D</code>; CUDA GPU for local <code>ESM-2 650M / 35M</code> scripts, or invoke the live institutional NVIDIA A100 GPU directly via the web portal / REST API).</div>
       </div>
     </div>
 
-    <div class="card" style="padding:20px;"><h3 style="font-size:1rem;margin-bottom:6px;color:var(--ink-950);">Code, Data &amp; Reproducibility Statement (NAR Compliance)</h3><p style="font-size:.82rem;color:var(--ink-700);line-height:1.65;">Source code, <code>496-D</code> / <code>1,156-D</code> feature extractors, offline GPU <code>ESM-2 650M / 35M</code> scripts, self-hosted <code>3Dmol.js</code>, and Docker recipe are distributed openly under the <strong>MIT License</strong> at <a href="https://github.com/lgi-cdfd/PhytoGuardDL" target="_blank" rel="noopener" style="color:var(--maroon-700);font-weight:700;text-decoration:underline;">https://github.com/lgi-cdfd/PhytoGuardDL ↗</a> (release <code>v1.0.0</code>), with trained CPU model checkpoints (<code>1.70 GB</code> + <code>8.97 MB</code>) and all <code>35</code> supplementary benchmark archives deposited on Zenodo (<code>CHECKSUMS.sha256</code> verified) and a &ge; 5-year institutional maintenance commitment.</p></div>
+    <div class="card" style="padding:20px;"><h3 style="font-size:1rem;margin-bottom:6px;color:var(--ink-950);">Code, Data &amp; Reproducibility Statement (NAR Compliance)</h3><p style="font-size:.82rem;color:var(--ink-700);line-height:1.65;">Source code, <code>496-D</code> / <code>1,156-D</code> feature extractors, reproducible GPU <code>ESM-2 650M / 35M</code> scripts, self-hosted <code>3Dmol.js</code>, and Docker recipe are distributed openly under the <strong>MIT License</strong> at <a href="https://github.com/lgi-cdfd/PhytoGuardDL" target="_blank" rel="noopener" style="color:var(--maroon-700);font-weight:700;text-decoration:underline;">https://github.com/lgi-cdfd/PhytoGuardDL ↗</a> (release <code>v1.0.3</code>), with trained model checkpoints (<code>1.70 GB</code> + <code>8.97 MB</code>) and all <code>35</code> supplementary benchmark archives permanently deposited on Zenodo (<a href="https://doi.org/10.5281/zenodo.25237769" target="_blank" rel="noopener" style="color:var(--maroon-700);font-weight:700;text-decoration:underline;">DOI: 10.5281/zenodo.25237769 ↗</a>, <code>CHECKSUMS.sha256</code> verified) and a &ge; 5-year institutional maintenance commitment at BRIC-CDFD.</p></div>
   </div>
 </main>
 
@@ -1158,7 +1159,7 @@ python3 scripts/17_esm2_conv2d_multifeature_cdhit_5fold_10fold.py</pre>
             <div id="guideSvg1" style="padding:12px 14px;background:#FAF8F8;border-bottom:1px solid var(--border);overflow-x:auto;"></div>
             <div class="guide-shot-body">
               Start any exploratory lookup directly from the home bar: enter a protein sequence, nucleotide CDS, gene symbol (<code>FLS2</code>, <code>DREB1A</code>, <code>MPK6</code>), or TAIR locus (<code>AT4G25480</code>), click the <strong>3-Axis Map</strong> nodes, or inspect the interactive <strong>Two-Phase Mechanistic Pipeline</strong> and subcellular receptor context below.
-              <div class="guide-tip-box"><strong>Research Tip:</strong> Use the benchmark strip on the right before citing numbers—<code>Live 496-D (0.9708 AUROC)</code> documents the real-time web server engine, <code>150-Gene Zero-AT LOSO (86.0% Acc)</code> reports leak-free generalization, and <code>Offline ESM-2 Hybrid (0.9911 AUROC)</code> reports the GPU language-model tier.</div>
+              <div class="guide-tip-box"><strong>Research Tip:</strong> Use the benchmark strip on the right before citing numbers—<code>Live 496-D (0.9708 AUROC)</code> documents the real-time web server engine, <code>150-Gene Zero-AT LOSO (86.0% Acc)</code> reports leak-free generalization, and <code>Live A100 ESM-2 650M (0.9764 OOF / 0.9911 Hybrid AUROC)</code> reports the NVIDIA A100 protein language model tier.</div>
             </div>
           </div>
 
@@ -1320,7 +1321,7 @@ python3 scripts/17_esm2_conv2d_multifeature_cdhit_5fold_10fold.py</pre>
           </div>
           <div style="background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:15px;margin-bottom:14px;">
             <strong style="font-size:.9rem;color:var(--ink-950);display:block;margin-bottom:6px;">Frequently Asked Questions (FAQ)</strong>
-            <p style="font-size:.8rem;color:var(--ink-700);line-height:1.65;"><strong>Q: Does PhytoGuardDL require login or store my sequences publicly?</strong> No. All submissions are anonymous, private, and set zero tracking cookies; job files expire automatically after 7 days.<br/><strong>Q: Which plant species are supported?</strong> All land plants — from bryophytes and model species to non-model &amp; <em>de novo</em> crop genomes (validated across 13 species; LOSO mean AUROC 0.7990). Non-model IDs automatically use sequence-based all-plant database tools (NCBI Plant BLASTp, Gramene Plants BLAST, UniProt BLAST, Foldseek 3D, InterProScan).<br/><strong>Q: Why does the live server run Dual CPU engines instead of ESM-2 650M?</strong> The live <code>496-D</code> stack (~228.1 seq/s) and live <code>CD-HIT 40% 1,156-D + PCA-RBF-SVM</code> engine (<code>0.9361</code> AUROC on &lt;70% divergent 2024–2026 proteins) deliver instant, zero-queue CPU inference without GPU contention; offline GPU/DGX <code>ESM-2 650M / 35M</code> scripts are packaged in GitHub &amp; Zenodo.</p>
+            <p style="font-size:.8rem;color:var(--ink-700);line-height:1.65;"><strong>Q: Does PhytoGuardDL require login or store my sequences publicly?</strong> No. All submissions are anonymous, private, and set zero tracking cookies; job files expire automatically after 7 days.<br/><strong>Q: Which plant species are supported?</strong> All land plants — from bryophytes and model species to non-model &amp; <em>de novo</em> crop genomes (validated across 13 species; LOSO mean AUROC 0.7990). Non-model IDs automatically use sequence-based all-plant database tools (NCBI Plant BLASTp, Gramene Plants BLAST, UniProt BLAST, Foldseek 3D, InterProScan).<br/><strong>Q: Which inference engines are live on PhytoGuardDL?</strong> Three live engines run under one URL: (1) <code>Fast Proteome 496-D</code> (CPU, ~228 seq/s, up to 50,000 seqs), (2) <code>Remote-Homolog CD-HIT 40% 1,156-D + PCA-RBF-SVM</code> (CPU, <code>0.9361</code> AUROC on &lt;70% unseen 2024–2026 proteins), and (3) <code>ESM-2 650M PLM</code> (5,120-D multi-pool running live on an internal NVIDIA A100 GPU worker with automatic CPU failover; all jobs and reports are stored on the CPU portal).</p>
           </div>
           <div style="background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:15px;">
             <strong style="font-size:.9rem;color:var(--ink-950);display:block;margin-bottom:6px;">Manuscript Citation &amp; Input Flexibility</strong>
@@ -1572,8 +1573,9 @@ function selectCellModule(key,btn){
 
 function setInputMethod(method,btn){document.querySelectorAll('.method-grid .method-card').forEach(c=>c.classList.toggle('active',c===btn));document.getElementById('methodPanelUpload').style.display=method==='upload'?'block':'none';document.getElementById('methodPanelAccession').style.display=method==='accession'?'block':'none';}
 function toggleAdvancedOpts(){document.getElementById('advOptionsPanel')?.classList.toggle('open')}
-function setEngine(eng,btn){_engine=eng;document.querySelectorAll('[data-engine]').forEach(b=>b.classList.toggle('active',b===btn));const defT=eng==='cdhit40_1156d'?0.60:0.3731;if(typeof setPreThreshold==='function')setPreThreshold(defT);}
-function setRunMode(mode,btn){_runMode=mode;document.querySelectorAll('.mode-grid .method-card').forEach(c=>c.classList.toggle('active',c===btn));document.getElementById('configSummaryPill').textContent=`${mode==='full'?'Phase I+II':'Phase I Only'} · t = ${_preThreshold.toFixed(4)} · ${_inputType==='auto'?'Auto-ORF':'Protein-Only'}`;}
+function setEngine(eng,btn){_engine=eng;document.querySelectorAll('[data-engine]').forEach(b=>b.classList.toggle('active',b===btn));const defT=eng==='cdhit40_1156d'?0.60:(eng==='esm2_650m_gpu'?0.485:0.3731);if(typeof setPreThreshold==='function')setPreThreshold(defT);}
+function setRunMode(mode,btn){_runMode=mode;document.querySelectorAll('[data-mode]').forEach(c=>c.classList.toggle('active',c===btn));document.getElementById('configSummaryPill').textContent=`${mode==='full'?'Phase I+II':'Phase I Only'} · t = ${_preThreshold.toFixed(4)} · ${_inputType==='auto'?'Auto-ORF':'Protein-Only'}`;}
+(function _pollGpuStatus(){fetch('/health').then(r=>r.json()).then(d=>{const el=document.getElementById('gpuEngineBadge');if(!el||!d||!d.gpu_worker)return;if(d.gpu_worker.online){el.textContent='● NVIDIA A100 ESM-2 650M Online';el.style.background='#ECFDF5';el.style.color='#047857';el.style.borderColor='#A7F3D0';}else{el.textContent='○ GPU Offline (Auto-CPU Fallback)';el.style.background='#FEF3C7';el.style.color='#92400E';el.style.borderColor='#FDE68A';}}).catch(()=>{});})();
 function setInputTypeMode(val){_inputType=val||'auto';document.getElementById('configSummaryPill').textContent=`${_runMode==='full'?'Phase I+II':'Phase I Only'} · t = ${_preThreshold.toFixed(4)} · ${_inputType==='auto'?'Auto-ORF':'Protein-Only'}`;updateEditorMetrics();}
 function setPreThreshold(val){_preThreshold=Math.max(0.20,Math.min(0.85,parseFloat(val)||0.3731));document.getElementById('preThreshSlider').value=_preThreshold;const tag=_preThreshold<=0.28?'Sensitive':_preThreshold>=0.78?'Tier-1 Strict':_preThreshold>=0.55?'Stringent':'Balanced';document.getElementById('preThreshVal').textContent=`${_preThreshold.toFixed(4)} (${tag})`;document.getElementById('configSummaryPill').textContent=`${_runMode==='full'?'Phase I+II':'Phase I Only'} · t = ${_preThreshold.toFixed(4)} · ${_inputType==='auto'?'Auto-ORF':'Protein-Only'}`;}
 
@@ -2279,7 +2281,7 @@ const BENCH_FIGS={
 function buildInteractiveBenchSvg(id){
   if(id==='fig1'){
     const rows=[
-      {nm:'Offline ESM-2 (650M) Hybrid',auc:0.9911,pr:0.9826,hi:true},
+      {nm:'ESM-2 (650M) GPU Hybrid',auc:0.9911,pr:0.9826,hi:true},
       {nm:'Live 5-Model Stack (496-D)',auc:0.9708,pr:0.9587,hi:true},
       {nm:'Single HistGBM (496-D)',auc:0.8394,pr:0.7644,hi:false},
       {nm:'DPC Only (400-D)',auc:0.8281,pr:0.7510,hi:false},
@@ -2597,9 +2599,9 @@ function renderInteractiveGuideWalkthrough(){
       <rect x="618" y="154" width="144" height="22" rx="6" fill="#EDE9FE" stroke="#7C3AED"/><text x="690" y="168" text-anchor="middle" font-size="8" font-weight="700" fill="#6D28D9">DUAL CROSSTALK</text>
       ${badge(894,66,3,'#6D28D9')}
     </g>
-    <g style="cursor:pointer;" onclick="navigateTo('validation')" onmousemove="showTip(event,'<b>5 · Transparent Benchmark Strip</b><br/>Separates Live 496-D (0.9708 AUROC), Offline ESM-2 (0.9911), Zero-AT LOSO (86.0% Acc), and 6 GEO Axis Cohorts.')" onmouseleave="hideTip()">
+    <g style="cursor:pointer;" onclick="navigateTo('validation')" onmousemove="showTip(event,'<b>5 · Transparent Benchmark Strip</b><br/>Separates Live 496-D (0.9708 AUROC), Live A100 ESM-2 (0.9764 OOF / 0.9911 Hybrid), Zero-AT LOSO (86.0% Acc), and 6 GEO Axis Cohorts.')" onmouseleave="hideTip()">
       <rect x="478" y="192" width="424" height="66" rx="9" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.3"/>
-      <text x="492" y="212" font-size="8.6" font-weight="700" fill="#0F766E">BENCHMARK KPI STRIP (LIVE vs OFFLINE vs LOSO)</text>
+      <text x="492" y="212" font-size="8.6" font-weight="700" fill="#0F766E">BENCHMARK KPI STRIP (CPU vs LIVE A100 GPU vs LOSO)</text>
       <text x="492" y="232" font-size="8.5" font-weight="700" fill="#0F172A">Live 496-D: 0.9708 · ESM-2: 0.9911 · Zero-AT LOSO: 86.0% · GEO: 6 Cohorts</text>
       <text x="492" y="247" font-size="7.9" fill="#475569">ECE 0.0056 · CD-HIT 40% 0.8740 · PRGminer 48.0% · Up to 5.07× DEG odds</text>
       ${badge(894,198,5,'#0F766E')}
@@ -2903,7 +2905,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   const o=window.location.origin;
   ['cliOrigin','cliOrigin2','cliOrigin3','cliOrigin4','guideOrigin1','guideOrigin2','guideOrigin3'].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent=o;});
   initTelemetry();
-  fetch('/health').then(r=>r.json()).then(h=>{const p=document.getElementById('footerHealthPill');if(p&&h.status==='online')p.textContent=`Online · 496-D Engine · t=${h.threshold}`;else if(p)p.textContent='Offline';}).catch(()=>{const p=document.getElementById('footerHealthPill');if(p)p.textContent='Status Unavailable';});
+  fetch('/health').then(r=>r.json()).then(h=>{const p=document.getElementById('footerHealthPill');if(p&&h.status==='online')p.textContent=h.gpu_worker&&h.gpu_worker.online?`Online · CPU + A100 GPU · t=${h.threshold}`:`Online · CPU Engines · t=${h.threshold}`;else if(p)p.textContent='Offline';}).catch(()=>{const p=document.getElementById('footerHealthPill');if(p)p.textContent='Status Unavailable';});
   selectCellModule('prr',document.querySelector('#cutawayTabs .cutaway-tab'));switchBenchFig('fig1',document.querySelector('#benchFigTabs .res-tab'));renderCanonicalPipelines();renderInteractiveGuideWalkthrough();renderHistory();
   const params=new URLSearchParams(window.location.search),job=params.get('job'),ex=params.get('example'),startPage=ROUTE_MAP[window.location.pathname]||'overview';
   if(job){fetch(`/api/job/${job}`).then(r=>r.json()).then(d=>{navigateTo('predict',false);renderBatchWorkbench(d,document.getElementById('resultsArea'));}).catch(()=>navigateTo(startPage,false));}
