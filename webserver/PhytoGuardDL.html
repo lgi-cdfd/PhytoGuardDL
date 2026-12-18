@@ -1645,21 +1645,37 @@ async function fetchAccessionsIntoEditor(){
   catch(e){showToast('Lookup error: '+e.message,'error');}finally{btn.disabled=false;btn.textContent='Fetch Sequences →';}
 }
 
+function _fmtDur(sec){
+  const s=Number(sec||0);
+  if(s<60)return `${s.toFixed(1)} s`;
+  const m=Math.floor(s/60),rem=(s-m*60).toFixed(1);
+  return `${m}m ${rem}s`;
+}
 async function pollBatchJob(jobId, totalExpected, area){
-  for(let attempt=0;attempt<600;attempt++){
-    await new Promise(res=>setTimeout(res,1200));
-    const jr=await fetch(`/api/job/${jobId}`);
-    if(!jr.ok)throw new Error(`Polling job ${jobId} failed`);
-    const jd=await jr.json();
+  const tStart=Date.now(); let consecErr=0;
+  for(let attempt=0;attempt<1800;attempt++){
+    await new Promise(res=>setTimeout(res,1500));
+    let jd=null;
+    try{
+      const jr=await fetch(`/api/job/${jobId}`);
+      if(!jr.ok){consecErr++;if(consecErr>=15)throw new Error(`Polling job ${jobId} failed (HTTP ${jr.status})`);continue;}
+      jd=await jr.json(); consecErr=0;
+    }catch(err){
+      consecErr++; if(consecErr>=15)throw err; continue;
+    }
     if(jd.status==='finished'){
       recordHistory({label:`Cohort: ${jd.total} seqs (${jd.defense} Pos)`,jobId:jd.job_id});
       renderBatchWorkbench(jd,area);area.scrollIntoView({behavior:'smooth',block:'start'});
       return;
     }
     if(jd.status==='failed')throw new Error(jd.error||'Background cohort job failed');
-    const done=jd.processed||0,pct=Math.min(99,Math.round((done/Math.max(1,jd.total||totalExpected))*100));
+    const done=jd.processed||0,tot=jd.total||totalExpected||1,pct=Math.min(99,Math.round((done/Math.max(1,tot))*100));
+    const elap=jd.elapsed_seconds||(Date.now()-tStart)/1000;
+    const rate=done>0&&elap>0.5?(done/elap):0;
+    const eta=rate>0?` · ~${rate.toFixed(1)} seq/s · ETA ${_fmtDur((tot-done)/rate)}`:'';
+    const engLbl=_engShortLabel(jd.engine||_engine);
     const progEl=document.getElementById('asyncJobProgress');
-    if(progEl)progEl.textContent=`Processed ${done.toLocaleString()} / ${(jd.total||totalExpected).toLocaleString()} proteins (${pct}%)...`;
+    if(progEl)progEl.textContent=`[${engLbl}] Processed ${done.toLocaleString()} / ${tot.toLocaleString()} proteins (${pct}%) · Elapsed: ${_fmtDur(elap)}${eta}`;
   }
   throw new Error('Job polling timed out.');
 }
@@ -1977,7 +1993,7 @@ function renderSingleWorkbench(r, area){
         <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:6px;">
           <span id="${uid}-verdictBadge" class="pill-tag" style="background:${st.bg};color:${st.col};border:1px solid ${st.border};">${escHtml(r.prediction)}</span>
           <span class="pill-tag" style="background:var(--surface-alt);color:var(--ink-950);">${r.confidence} CONFIDENCE</span>
-          <span class="pill-tag" style="${engBadgeCol}">${escHtml(_engShortLabel(r.engine))}${r.gpu_elapsed_ms?' · '+r.gpu_elapsed_ms+' ms':''}</span>
+          <span class="pill-tag" style="${engBadgeCol}">${escHtml(_engShortLabel(r.engine))}${r.gpu_elapsed_ms?' · '+r.gpu_elapsed_ms+' ms':(r.elapsed_ms?' · '+r.elapsed_ms+' ms':'')}</span>${r.completed_at?`<span class="pill-tag" style="background:#F8FAFC;color:#475569;border:1px solid #E2E8F0;font-family:var(--ff-mono);">Finished ${escHtml(r.completed_at)}</span>`:''}
           ${isP1?'<span class="pill-tag" style="background:#FEF3C7;color:#92400E;border:1px solid #FDE68A;">PHASE I BINARY ONLY</span>':''}
           ${t1?'<span class="pill-tag" style="background:var(--amber-soft);color:var(--amber-700);border:1px solid var(--amber-bd);">★ TIER-1 PRIORITY</span>':''}
           ${r.translation_info?`<span class="pill-tag" style="background:var(--sky-soft);color:var(--sky-700);border:1px solid var(--sky-bd);">CDS Translated (${escHtml(r.translation_info.frame)} · ${r.translation_info.nucleotide_bp} bp → ${r.translation_info.translated_aa} aa)</span>`:''}
@@ -2119,7 +2135,7 @@ function renderBatchWorkbench(data, area){
   const plots=buildBatchPlotsSvg(_batchResults,thr);
   area.innerHTML=`<div class="card" style="padding:22px 24px;border-top:4px solid var(--maroon-700);">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
-      <div><h2 style="font-family:var(--ff-serif);font-size:1.35rem;font-weight:700;color:var(--ink-950);">Cohort Screening Summary (${data.total} Proteins)</h2>${jobUrl?`<div style="font-family:var(--ff-mono);font-size:.73rem;color:var(--ink-500);">Job URL: <a href="${jobRel}" style="color:var(--maroon-700);font-weight:700;">${jobUrl}</a> <button type="button" class="btn btn-outline btn-xs" style="margin-left:6px;" onclick="copyTextCmd('${jobUrl}','Job URL copied')">Copy Link</button></div>`:''}</div>
+      <div><h2 style="font-family:var(--ff-serif);font-size:1.35rem;font-weight:700;color:var(--ink-950);">Cohort Screening Summary (${Number(data.total||0).toLocaleString()} Proteins)</h2><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 4px;"><span class="pill-tag" style="${(data.engine||(_batchResults[0]&&_batchResults[0].engine))==='esm2_650m_gpu'?'background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;':'background:#F8FAFC;color:#334155;border:1px solid #CBD5E1;'}">${escHtml(_engShortLabel(data.engine||(_batchResults[0]&&_batchResults[0].engine)||'fast_496d'))}</span>${data.elapsed_seconds!==undefined?`<span class="pill-tag" style="background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;font-family:var(--ff-mono);">⏱ Completed in ${_fmtDur(data.elapsed_seconds)}${data.throughput_seq_s?' ('+data.throughput_seq_s+' seq/s)':''}</span>`:''}${data.timestamp?`<span class="pill-tag" style="background:#F8FAFC;color:#475569;border:1px solid #E2E8F0;font-family:var(--ff-mono);">Finished: ${escHtml(data.timestamp)}</span>`:''}</div>${jobUrl?`<div style="font-family:var(--ff-mono);font-size:.73rem;color:var(--ink-500);">Job URL: <a href="${jobRel}" style="color:var(--maroon-700);font-weight:700;">${jobUrl}</a> <button type="button" class="btn btn-outline btn-xs" style="margin-left:6px;" onclick="copyTextCmd('${jobUrl}','Job URL copied')">Copy Link</button></div>`:''}</div>
       <div style="display:flex;gap:7px;flex-wrap:wrap;"><button type="button" class="btn btn-amber btn-sm" onclick="downloadServerReport('pdf','batch',this)">Cohort PDF ↓</button><button type="button" class="btn btn-sky btn-sm" onclick="downloadServerReport('html','batch',this)">Cohort HTML ↓</button><button type="button" class="btn btn-outline btn-sm" onclick="downloadBatch('csv')">33-Col CSV</button><button type="button" class="btn btn-outline btn-sm" onclick="downloadBatch('tsv')">33-Col TSV</button><button type="button" class="btn btn-outline btn-sm" onclick="downloadBatch('json')">JSON</button><button type="button" class="btn btn-outline btn-sm" onclick="downloadBatch('fasta')">Positive FASTA</button><button type="button" class="btn btn-outline btn-sm" onclick="downloadBatch('tier1_tsv')">★ Tier-1 TSV (${t1Count})</button><button type="button" class="btn btn-primary btn-sm" onclick="openFigureModal(_batchResults[0])">600 DPI Figures</button></div>
     </div>
     <div class="live-threshold-dock" style="justify-content:space-between;">

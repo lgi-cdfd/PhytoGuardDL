@@ -401,7 +401,7 @@ import urllib.error as _urlerr
 
 GPU_WORKER_URL = os.environ.get("PHYTOGUARD_GPU_URL", "").rstrip("/")
 GPU_WORKER_TOKEN = os.environ.get("PHYTOGUARD_GPU_TOKEN", "")
-GPU_MAX_BATCH = 1000
+GPU_MAX_BATCH = 50000
 _gpu_status_cache = {"ts": 0.0, "data": {"online": False, "engine": "esm2_650m_gpu", "gpu": "offline", "threshold": 0.6000}}
 
 def _get_gpu_worker_status(force: bool = False):
@@ -1082,6 +1082,7 @@ def _score_496d_single(vec496):
 
 
 def predict_sequence(seq, name="query", threshold=None, mode="full", input_type="auto", engine="fast_496d"):
+    _t0_single = time.time()
     if meta_lr_model is None:
         raise HTTPException(503, f"Production model unavailable: {MODEL_LOAD_ERROR or 'not loaded'}")
 
@@ -1162,6 +1163,8 @@ def predict_sequence(seq, name="query", threshold=None, mode="full", input_type=
     rec["input_molecule"] = "Nucleotide (CDS/mRNA Auto-Translated)" if trans_info else "Protein"
     if trans_info:
         rec["translation_info"] = trans_info
+    rec["elapsed_ms"] = round((time.time() - _t0_single) * 1000.0, 2)
+    rec["completed_at"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     return rec
 
 
@@ -1203,7 +1206,7 @@ def predict_sequence_batch(records, threshold=None, mode="full", input_type="aut
         valid_trans.append(t_info)
 
     if valid_seqs:
-        chunk_size = 1000
+        chunk_size = 200 if str(engine or "").lower() == "esm2_650m_gpu" else 1000
         for start in range(0, len(valid_seqs), chunk_size):
             end = min(len(valid_seqs), start + chunk_size)
             req_eng = str(engine or "fast_496d").lower()
@@ -1673,6 +1676,14 @@ def predict_endpoint(req: PredictRequest, request: Request, background_tasks: Ba
         raise HTTPException(500, "Internal prediction error while processing sequence.")
 
 
+def _atomic_write_json(path: Path, obj: Dict[str, Any]):
+    tmp = path.with_suffix(".json.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, separators=(",", ":"))
+        f.flush()
+    os.replace(tmp, path)
+
+
 def _finalize_batch_job_payload(job_id: str, results: List[Dict[str, Any]], elapsed_s: float):
     defense_count = sum(
         1 for r in results
@@ -1682,11 +1693,17 @@ def _finalize_batch_job_payload(job_id: str, results: List[Dict[str, Any]], elap
         and "INVALID" not in str(r.get("prediction")).upper()
         and "ERROR" not in str(r.get("prediction")).upper()
     )
+    eff_eng = results[0].get("engine", "fast_496d") if results else "fast_496d"
+    gpu_nd = results[0].get("gpu_node") if results else None
+    seq_s = round(len(results) / max(elapsed_s, 0.001), 1)
     return {
         "job_id": job_id,
         "status": "finished",
+        "engine": eff_eng,
+        "gpu_node": gpu_nd,
         "timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "elapsed_seconds": round(elapsed_s, 3),
+        "throughput_seq_s": seq_s,
         "total": len(results),
         "processed": len(results),
         "defense": defense_count,
@@ -1701,8 +1718,11 @@ def _run_async_batch_job(job_id: str, records, threshold, mode, input_type, emai
 
     def _on_progress(done_n, tot_n):
         try:
-            with open(job_file, "w", encoding="utf-8") as jf:
-                json.dump({"job_id": job_id, "status": "running", "processed": done_n, "total": tot_n}, jf)
+            _atomic_write_json(job_file, {
+                "job_id": job_id, "status": "running", "engine": engine,
+                "processed": done_n, "total": tot_n,
+                "elapsed_seconds": round(time.time() - t0, 2),
+            })
         except Exception:
             pass
 
@@ -1713,8 +1733,7 @@ def _run_async_batch_job(job_id: str, records, threshold, mode, input_type, emai
     except Exception as exc:
         print(f"  ❌ Async batch job {job_id} failed: {exc}")
         job_data = {"job_id": job_id, "status": "failed", "error": "Batch screening failed due to an internal processing error.", "total": len(records), "processed": 0, "results": []}
-    with open(job_file, "w", encoding="utf-8") as f:
-        json.dump(job_data, f)
+    _atomic_write_json(job_file, job_data)
     if job_data.get("status") == "finished":
         record_sequence_telemetry(job_data.get("total", 0), 1)
     if email and job_data.get("status") == "finished":
@@ -1746,8 +1765,7 @@ def batch_predict_endpoint(req: BatchRequest, request: Request, background_tasks
         _check_rate_limit(client_ip, "email_dispatch", max_calls=5, window_s=600)
 
     if bool(req.async_mode) or len(records) > 1000:
-        with open(job_file, "w", encoding="utf-8") as f:
-            json.dump({"job_id": job_id, "status": "running", "processed": 0, "total": len(records)}, f)
+        _atomic_write_json(job_file, {"job_id": job_id, "status": "running", "engine": req.engine or "fast_496d", "processed": 0, "total": len(records), "elapsed_seconds": 0.0})
         background_tasks.add_task(_run_async_batch_job, job_id, records, req.threshold, mode_val, in_type, email_val, req.engine or "fast_496d")
         return {
             "job_id": job_id,
@@ -1764,8 +1782,7 @@ def batch_predict_endpoint(req: BatchRequest, request: Request, background_tasks
         raise HTTPException(400, errors[0])
 
     job_data = _finalize_batch_job_payload(job_id, results, time.time() - t0)
-    with open(job_file, "w", encoding="utf-8") as f:
-        json.dump(job_data, f, indent=2)
+    _atomic_write_json(job_file, job_data)
     record_sequence_telemetry(job_data.get("total", 0), 1)
 
     if email_val:
@@ -2068,8 +2085,11 @@ def get_job_endpoint(job_id: str):
     job_file = (JOBS_DIR / f"{job_id}.json").resolve()
     if job_file.parent != JOBS_DIR.resolve() or not job_file.exists():
         raise HTTPException(404, f"Job '{job_id}' not found or expired.")
-    with open(job_file, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    try:
+        with open(job_file, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return {"job_id": job_id, "status": "running", "processed": 0, "total": 0}
     data.setdefault("status", "finished")
     return data
 
