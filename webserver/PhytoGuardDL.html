@@ -821,12 +821,12 @@ footer{background:#FFFFFF;color:var(--ink-500);border-top:1px solid var(--border
 
     <div class="card action-bar-card" id="standardActionBar" style="margin-bottom:18px;">
       <div style="flex:1;min-width:260px;">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;"><span class="ws-step-num">2</span><strong style="font-size:1.05rem;color:var(--ink-950);">Execution Parameters</strong><span id="configSummaryPill" class="pill-tag" style="background:var(--maroon-soft);color:var(--maroon-700);border:1px solid var(--maroon-bd);">Phase I+II · t = 0.3731 · Auto-ORF</span></div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;"><span class="ws-step-num">2</span><strong style="font-size:1.05rem;color:var(--ink-950);">Execution Parameters</strong><span id="configSummaryPill" class="pill-tag" style="background:var(--maroon-soft);color:var(--maroon-700);border:1px solid var(--maroon-bd);">Fast 496-D CPU · Phase I+II · t = 0.3731 · Auto-ORF</span></div>
         <div style="font-size:.79rem;color:var(--ink-500);">Computes ensemble consensus, threshold sensitivity sweep, counterfactual ΔP, ProtParam tables, and PDF/HTML reports (&gt;1,000 seqs run via async job queue). <a href="javascript:void(0)" onclick="toggleAdvancedOpts()" style="color:var(--sky-700);font-weight:700;margin-left:6px;text-decoration:underline;">Parameters &amp; Sequence Guard ▾</a></div>
       </div>
       <button type="button" id="submitPredictBtn" class="btn btn-primary" style="padding:11px 24px;font-size:.9rem;" onclick="runSmartPrediction()">Submit Prediction →</button>
 
-      <div id="advOptionsPanel" class="adv-options">
+      <div id="advOptionsPanel" class="adv-options open">
         <div style="margin-bottom:12px;"><div style="font-size:.76rem;font-weight:700;color:var(--ink-700);margin-bottom:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span>Inference Engine (CPU + Live NVIDIA A100 GPU)</span><span id="gpuEngineBadge" style="font-size:.7rem;font-weight:700;padding:2px 8px;border-radius:999px;background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;">● Checking A100 GPU…</span></div><div class="mode-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));"><button type="button" class="method-card active" data-engine="fast_496d" onclick="setEngine('fast_496d', this)"><span class="method-radio"></span><div><div class="method-title">Fast Proteome 496-D (CPU · t=0.3731)</div><div class="method-sub">5-model stack · ~228 seq/s · whole proteomes (≤50,000 seqs)</div></div></button><button type="button" class="method-card" data-engine="cdhit40_1156d" onclick="setEngine('cdhit40_1156d', this)"><span class="method-radio"></span><div><div class="method-title">Remote-Homolog CD-HIT 40% (CPU · t=0.60)</div><div class="method-sub">1,156-D + PCA-RBF-SVM · boosts &lt;70% non-model crops</div></div></button><button type="button" class="method-card" data-engine="esm2_650m_gpu" onclick="setEngine('esm2_650m_gpu', this)"><span class="method-radio"></span><div><div class="method-title">ESM-2 650M PLM (Live A100 GPU · t=0.60)</div><div class="method-sub">5,120-D · Bayes 1:2 · 0.9876 unseen 2024–26 / 0.8757 strict CD40</div></div></button></div></div><div class="mode-grid"><button type="button" class="method-card active" data-mode="full" onclick="setRunMode('full', this)"><span class="method-radio"></span><div><div class="method-title">Phase I + Phase II (Recommended)</div><div class="method-sub">Screening, 3-axis classification, domains, GO &amp; KEGG</div></div></button><button type="button" class="method-card" data-mode="phase1" onclick="setRunMode('phase1', this)"><span class="method-radio"></span><div><div class="method-title">Phase I Only (Binary Screen)</div><div class="method-sub">Fast stress/defense probability screening</div></div></button></div>
         <div class="grid-3">
           <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px 14px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;"><label for="preThreshSlider" style="font-size:.79rem;font-weight:700;color:var(--ink-950);">Decision Threshold</label><span id="preThreshVal" class="pill-tag" style="background:var(--maroon-700);color:#fff;">0.3731 (Balanced)</span></div><input id="preThreshSlider" type="range" min="0.20" max="0.85" step="0.005" value="0.3731" style="width:100%;accent-color:var(--maroon-700);cursor:pointer;" oninput="setPreThreshold(this.value)" aria-label="preThreshSlider"/><div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:7px;"><button type="button" class="ex-pill" onclick="setPreThreshold(0.25)">Sensitive (0.25)</button><button type="button" class="ex-pill" onclick="setPreThreshold(0.3731)">Balanced (0.3731)</button><button type="button" class="ex-pill" onclick="setPreThreshold(0.60)">Stringent (0.60)</button><button type="button" class="ex-pill" onclick="setPreThreshold(0.85)">Tier-1 (0.85)</button></div></div>
@@ -1573,11 +1573,13 @@ function selectCellModule(key,btn){
 
 function setInputMethod(method,btn){document.querySelectorAll('.method-grid .method-card').forEach(c=>c.classList.toggle('active',c===btn));document.getElementById('methodPanelUpload').style.display=method==='upload'?'block':'none';document.getElementById('methodPanelAccession').style.display=method==='accession'?'block':'none';}
 function toggleAdvancedOpts(){document.getElementById('advOptionsPanel')?.classList.toggle('open')}
-function setEngine(eng,btn){_engine=eng;document.querySelectorAll('[data-engine]').forEach(b=>b.classList.toggle('active',b===btn));const defT=eng==='cdhit40_1156d'?0.60:(eng==='esm2_650m_gpu'?0.60:0.3731);if(typeof setPreThreshold==='function')setPreThreshold(defT);}
-function setRunMode(mode,btn){_runMode=mode;document.querySelectorAll('[data-mode]').forEach(c=>c.classList.toggle('active',c===btn));document.getElementById('configSummaryPill').textContent=`${mode==='full'?'Phase I+II':'Phase I Only'} · t = ${_preThreshold.toFixed(4)} · ${_inputType==='auto'?'Auto-ORF':'Protein-Only'}`;}
+function _engShortLabel(e){return e==='esm2_650m_gpu'?'ESM-2 650M GPU':(e==='cdhit40_1156d'?'CD-HIT 40% CPU':'Fast 496-D CPU');}
+function _syncConfigPill(){const el=document.getElementById('configSummaryPill');if(el)el.textContent=`${_engShortLabel(_engine)} · ${_runMode==='full'?'Phase I+II':'Phase I Only'} · t = ${_preThreshold.toFixed(4)} · ${_inputType==='auto'?'Auto-ORF':'Protein-Only'}`;}
+function setEngine(eng,btn){_engine=eng;document.querySelectorAll('[data-engine]').forEach(b=>b.classList.toggle('active',b===btn));const defT=eng==='cdhit40_1156d'?0.60:(eng==='esm2_650m_gpu'?0.60:0.3731);if(typeof setPreThreshold==='function')setPreThreshold(defT);else _syncConfigPill();}
+function setRunMode(mode,btn){_runMode=mode;document.querySelectorAll('[data-mode]').forEach(c=>c.classList.toggle('active',c===btn));_syncConfigPill();}
 (function _pollGpuStatus(){fetch('/health').then(r=>r.json()).then(d=>{const el=document.getElementById('gpuEngineBadge');if(!el||!d||!d.gpu_worker)return;if(d.gpu_worker.online){el.textContent='● NVIDIA A100 ESM-2 650M Online';el.style.background='#ECFDF5';el.style.color='#047857';el.style.borderColor='#A7F3D0';}else{el.textContent='○ GPU Offline (Auto-CPU Fallback)';el.style.background='#FEF3C7';el.style.color='#92400E';el.style.borderColor='#FDE68A';}}).catch(()=>{});})();
-function setInputTypeMode(val){_inputType=val||'auto';document.getElementById('configSummaryPill').textContent=`${_runMode==='full'?'Phase I+II':'Phase I Only'} · t = ${_preThreshold.toFixed(4)} · ${_inputType==='auto'?'Auto-ORF':'Protein-Only'}`;updateEditorMetrics();}
-function setPreThreshold(val){_preThreshold=Math.max(0.20,Math.min(0.85,parseFloat(val)||0.3731));document.getElementById('preThreshSlider').value=_preThreshold;const tag=_preThreshold<=0.28?'Sensitive':_preThreshold>=0.78?'Tier-1 Strict':_preThreshold>=0.55?'Stringent':'Balanced';document.getElementById('preThreshVal').textContent=`${_preThreshold.toFixed(4)} (${tag})`;document.getElementById('configSummaryPill').textContent=`${_runMode==='full'?'Phase I+II':'Phase I Only'} · t = ${_preThreshold.toFixed(4)} · ${_inputType==='auto'?'Auto-ORF':'Protein-Only'}`;}
+function setInputTypeMode(val){_inputType=val||'auto';_syncConfigPill();updateEditorMetrics();}
+function setPreThreshold(val){_preThreshold=Math.max(0.20,Math.min(0.85,parseFloat(val)||0.3731));document.getElementById('preThreshSlider').value=_preThreshold;const tag=_preThreshold<=0.28?'Sensitive':_preThreshold>=0.78?'Tier-1 Strict':_preThreshold>=0.55?'Stringent':'Balanced';document.getElementById('preThreshVal').textContent=`${_preThreshold.toFixed(4)} (${tag})`;_syncConfigPill();}
 
 function parseFasta(text){
   const lines=text.trim().split(/\r?\n/),recs=[];let hdr=null,parts=[];
@@ -1619,7 +1621,7 @@ function resetPredictor(){
   const cB=document.getElementById('cmpSeqB');if(cB)cB.value='';
   const em=document.getElementById('emailOptional');if(em)em.value='';
   ['methodPanelUpload','methodPanelAccession','smartAccBar','dnaWarningBanner'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display='none';});
-  document.getElementById('advOptionsPanel')?.classList.remove('open');
+  document.getElementById('advOptionsPanel')?.classList.add('open');
   document.querySelectorAll('#page-predict .method-card, #page-predict .usecase-btn').forEach(b=>b.classList.remove('active'));
   _runMode='full';_preThreshold=0.3731;_inputType='auto';
   document.querySelectorAll('#advOptionsPanel [data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode==='full'));
@@ -1912,7 +1914,12 @@ function buildUverskySvg(r){
 
 window._wbMap={}; window._wbThresh={}; window._wbView={}; window._wbHydro={};
 function buildPlainInterp(r, thr, votes){
-  const st=axisStyle(r, thr),props=r.properties||{},p2=r.phase2||{},s=r.stats||{};
+  const st=axisStyle(r, thr),props=r.properties||{},p2=r.phase2||{},s=r.stats||{},isP1=(String(r.mode||'full').toLowerCase()==='phase1');
+  if(isP1){
+    return st.isPos
+      ? `<strong>Phase I Binary Screen:</strong> <strong>${escHtml(r.name)}</strong> scores <strong>${(r.ensemble_score||0).toFixed(4)}</strong> (${votes}/5 base classifiers above cutoff ${thr.toFixed(4)}; Bayes factor ${(s.llr_bits??0)>=0?'+':''}${s.llr_bits??0} bits) on <strong>${escHtml(_engShortLabel(r.engine))}</strong>, classifying it as a candidate <strong>Stress / Defense Gene</strong>. <em>Phase II (3-axis decoding, domains, GO &amp; KEGG) was skipped; select Phase I + Phase II in Step 2 for full mechanistic annotation.</em>`
+      : `<strong>Phase I Binary Screen:</strong> <strong>${escHtml(r.name)}</strong> scores <strong>${(r.ensemble_score||0).toFixed(4)}</strong> (${votes}/5 base classifiers above cutoff ${thr.toFixed(4)}) on <strong>${escHtml(_engShortLabel(r.engine))}</strong>, consistent with a <strong>Basal / Non-Stress-Defense</strong> gene.`;
+  }
   return st.isPos
     ? `<strong>Functional Interpretation:</strong> <strong>${escHtml(r.name)}</strong> achieves an ensemble score of <strong>${(r.ensemble_score||0).toFixed(4)}</strong> (${votes}/5 base classifiers above cutoff ${thr.toFixed(4)}; Bayes factor ${(s.llr_bits??0)>=0?'+':''}${s.llr_bits??0} bits), supporting assignment to <strong>${escHtml(r.biological_axis)}</strong> (${escHtml(p2.phase2_class||'responder')}; fold class: <em>${escHtml(props.disorder_status||'Ordered')}</em>).<br/><strong>Suggested Experimental Validation:</strong> ${escHtml(p2.recommended_assay||'Targeted expression and phenotypic profiling.')}`
     : `<strong>Functional Interpretation:</strong> <strong>${escHtml(r.name)}</strong> yields an ensemble score of <strong>${(r.ensemble_score||0).toFixed(4)}</strong> (${votes}/5 base classifiers above cutoff; below active cutoff ${thr.toFixed(4)}), consistent with a <strong>Basal / Housekeeping</strong> gene (${escHtml(props.disorder_status||'Ordered')}).`;
@@ -1949,7 +1956,9 @@ function renderSingleWorkbench(r, area){
   const uid='sw'+Math.floor(Math.random()*1e6);
   window._wbMap[uid]=r; window._wbThresh[uid]=r.threshold||_preThreshold||0.3731; window._wbView[uid]='bar'; window._wbHydro[uid]={win:19,h:true,c:true,tm:true};
   const thr=window._wbThresh[uid],st=axisStyle(r),props=r.properties||{},p2=r.phase2||{},axp=p2.axis_probabilities||{},s=r.stats||{},sec=props.secondary_structure||{};
+  const isP1=(String(r.mode||'full').toLowerCase()==='phase1');
   const t1=st.isPos&&isTier1(r);
+  const engBadgeCol=r.engine==='esm2_650m_gpu'?'background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;':(r.engine==='cdhit40_1156d'?'background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;':'background:#F8FAFC;color:#334155;border:1px solid #CBD5E1;');
   const plainInterp=buildPlainInterp(r, thr, s.consensus_votes??0);
 
   const pct=Math.max(0,Math.min(1,r.ensemble_score||0));
@@ -1968,6 +1977,8 @@ function renderSingleWorkbench(r, area){
         <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:6px;">
           <span id="${uid}-verdictBadge" class="pill-tag" style="background:${st.bg};color:${st.col};border:1px solid ${st.border};">${escHtml(r.prediction)}</span>
           <span class="pill-tag" style="background:var(--surface-alt);color:var(--ink-950);">${r.confidence} CONFIDENCE</span>
+          <span class="pill-tag" style="${engBadgeCol}">${escHtml(_engShortLabel(r.engine))}${r.gpu_elapsed_ms?' · '+r.gpu_elapsed_ms+' ms':''}</span>
+          ${isP1?'<span class="pill-tag" style="background:#FEF3C7;color:#92400E;border:1px solid #FDE68A;">PHASE I BINARY ONLY</span>':''}
           ${t1?'<span class="pill-tag" style="background:var(--amber-soft);color:var(--amber-700);border:1px solid var(--amber-bd);">★ TIER-1 PRIORITY</span>':''}
           ${r.translation_info?`<span class="pill-tag" style="background:var(--sky-soft);color:var(--sky-700);border:1px solid var(--sky-bd);">CDS Translated (${escHtml(r.translation_info.frame)} · ${r.translation_info.nucleotide_bp} bp → ${r.translation_info.translated_aa} aa)</span>`:''}
         </div>
@@ -1998,6 +2009,7 @@ function renderSingleWorkbench(r, area){
       <div class="stat-kpi soft-card"><div class="k">NanoDrop ε₂₈₀</div><div class="v" style="font-size:.85rem;">${Number(props.ext_coeff_reduced||0).toLocaleString()}</div><div class="s">Ox: ${Number(props.ext_coeff_oxidized||0).toLocaleString()} M⁻¹cm⁻¹</div></div>
     </div>
 
+    ${r.warning?`<div style="margin-bottom:10px;padding:9px 12px;border-radius:8px;background:#FEF3C7;border:1px solid #FDE68A;color:#92400E;font-size:.79rem;font-weight:600;">⚠ ${escHtml(r.warning)}</div>`:''}
     <div id="${uid}-interpBox" class="verdict-callout" style="border-left:3.5px solid ${st.col};">${plainInterp}</div>
     ${_paralogAdvisoryHtml(r)}${buildDbHyperlinksHtml(r)}
 
@@ -2013,7 +2025,7 @@ function renderSingleWorkbench(r, area){
     <div class="res-tabs">
       <button type="button" class="res-tab active" onclick="switchResTab('${uid}','consensus',this)">1. Consensus &amp; Model Table</button>
       <button type="button" class="res-tab" onclick="switchResTab('${uid}','attr',this)">2. ΔP &amp; Channel Table</button>
-      <button type="button" class="res-tab" onclick="switchResTab('${uid}','domains',this)">3. Domains &amp; GO/KEGG</button>
+      ${isP1?'':'<button type="button" class="res-tab" onclick="switchResTab(\''+uid+'\',\'domains\',this)">3. Domains &amp; GO/KEGG</button>'}
       <button type="button" class="res-tab" onclick="switchResTab('${uid}','biophys',this)">4. Biophysics &amp; ProtParam</button>
       <button type="button" class="res-tab" onclick="switchResTab('${uid}','export',this)">5. Sequence &amp; Motif</button>
     </div>
@@ -2021,7 +2033,7 @@ function renderSingleWorkbench(r, area){
     <div class="res-pane active" id="${uid}-consensus">
       <div class="grid-2">
         <div class="chart-card"><div class="chart-head"><span class="chart-title">Phase I Classifier Consensus</span><div class="chart-actions"><div class="seg-switch"><button type="button" class="active" onclick="switchConsensusView('${uid}','bar',this)">Bars</button><button type="button" onclick="switchConsensusView('${uid}','radar',this)">Radar</button><button type="button" onclick="switchConsensusView('${uid}','lollipop',this)">Lollipop</button></div>${saveButtonsHtml(`${uid}-consensusChart`, `${r.name}_consensus`)}</div></div><div id="${uid}-consensusChart">${buildConsensusChart(r,thr,'bar')}</div></div>
-        <div class="chart-card"><div class="chart-head"><span class="chart-title">Threshold Sensitivity Curve</span><div class="chart-actions">${saveButtonsHtml(`${uid}-sweepChart`, `${r.name}_sensitivity_sweep`)}</div></div><div id="${uid}-sweepChart">${buildSensitivitySweepSvg(r,thr)}</div><div style="display:grid;gap:6px;margin-top:4px;">${['Biotic Defense','Abiotic Stress','Dual Crosstalk'].map((k,idx)=>{const val=Number(axp[k]||0),col=idx===0?'#881337':idx===1?'#0284C7':'#6D28D9';return `<div><div style="display:flex;justify-content:space-between;font-size:.74rem;font-weight:700;margin-bottom:2px;"><span>Phase II Axis: ${k}</span><span style="font-family:var(--ff-mono);color:${col}">${(val*100).toFixed(1)}%</span></div><div style="height:7px;background:#E8DADC;border-radius:4px;overflow:hidden;"><div class="anim-bar" style="width:${(val*100).toFixed(1)}%;height:100%;background:${col};"></div></div></div>`;}).join('')}</div></div>
+        <div class="chart-card"><div class="chart-head"><span class="chart-title">Threshold Sensitivity Curve</span><div class="chart-actions">${saveButtonsHtml(`${uid}-sweepChart`, `${r.name}_sensitivity_sweep`)}</div></div><div id="${uid}-sweepChart">${buildSensitivitySweepSvg(r,thr)}</div>${isP1?'<div style="margin-top:8px;padding:9px 11px;border-radius:7px;background:#F8FAFC;border:1px dashed #CBD5E1;font-size:.76rem;color:#475569;"><strong>Phase I Binary Mode:</strong> Phase II 3-axis posteriors, domains, GO &amp; KEGG were skipped. Switch to <em>Phase I + Phase II</em> in Step 2 for full functional decoding.</div>':'<div style="display:grid;gap:6px;margin-top:4px;">'+['Biotic Defense','Abiotic Stress','Dual Crosstalk'].map((k,idx)=>{const val=Number(axp[k]||0),col=idx===0?'#881337':idx===1?'#0284C7':'#6D28D9';return `<div><div style="display:flex;justify-content:space-between;font-size:.74rem;font-weight:700;margin-bottom:2px;"><span>Phase II Axis: ${k}</span><span style="font-family:var(--ff-mono);color:${col}">${(val*100).toFixed(1)}%</span></div><div style="height:7px;background:#E8DADC;border-radius:4px;overflow:hidden;"><div class="anim-bar" style="width:${(val*100).toFixed(1)}%;height:100%;background:${col};"></div></div></div>`;}).join('')+'</div>'}</div>
       </div>
       <div id="${uid}-modelTableBox">${buildModelEvidenceTable(r,thr)}</div>
     </div>

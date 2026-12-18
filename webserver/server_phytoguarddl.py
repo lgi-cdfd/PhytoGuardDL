@@ -995,7 +995,11 @@ def _build_prediction_record(name, seq_clean, ens_score, score_mlp, score_xgb, s
         phase2_annotation["kegg_pathways"] = list(dict.fromkeys(kegg_pathways))
         phase2_annotation["pfam_domains"] = list(dict.fromkeys(pfam_domains))
 
-    pred_label = f"{pred_axis.upper()} GENE" if is_positive else "BASAL / NON-STRESS-DEFENSE"
+    is_phase1_only = (str(mode).lower() == "phase1")
+    if is_phase1_only:
+        pred_label = "STRESS / DEFENSE GENE (PHASE I)" if is_positive else "BASAL / NON-STRESS-DEFENSE"
+    else:
+        pred_label = f"{pred_axis.upper()} GENE" if is_positive else "BASAL / NON-STRESS-DEFENSE"
 
     win = 19 if len(seq_clean) >= 35 else max(5, len(seq_clean) // 3)
     half_w = win // 2
@@ -1037,7 +1041,7 @@ def _build_prediction_record(name, seq_clean, ens_score, score_mlp, score_xgb, s
         "ci95_high": round(min(1.0, model_mean + 1.96 * se), 4),
         "margin": round(float(ens_score - eff_thr), 4),
         "llr_bits": round(llr_bits, 2),
-        "axis_entropy": round(axis_entropy, 3),
+        "axis_entropy": None if is_phase1_only else round(axis_entropy, 3),
     }
 
     return {
@@ -1045,7 +1049,7 @@ def _build_prediction_record(name, seq_clean, ens_score, score_mlp, score_xgb, s
         "length": len(seq_clean),
         "sequence": seq_clean,
         "prediction": pred_label,
-        "biological_axis": pred_axis if is_positive else "Basal Control",
+        "biological_axis": ("Phase I Binary Screen" if is_phase1_only else pred_axis) if is_positive else "Basal Control",
         "confidence": confidence,
         "ensemble_score": round(float(ens_score), 4),
         "extratrees_score": round(float(score_et), 4),
