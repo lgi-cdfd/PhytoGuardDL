@@ -2,7 +2,7 @@
 
 [![Live Portal](https://img.shields.io/badge/Web%20Server-phytoguarddl.cdfd.org.in-7A1629)](https://phytoguarddl.cdfd.org.in)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25237769.svg)](https://doi.org/10.5281/zenodo.25237769)
-[![Release](https://img.shields.io/badge/Release-v1.0.4-0F766E)](https://github.com/lgi-cdfd/PhytoGuardDL/releases/tag/v1.0.4)
+[![Release](https://img.shields.io/badge/Release-v1.0.5-0F766E)](https://github.com/lgi-cdfd/PhytoGuardDL/releases/tag/v1.0.5)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0284C7.svg)](LICENSE)
 
 **Live Open-Access Web Server (HTTPS, login-free, cookie-free):** https://phytoguarddl.cdfd.org.in  
@@ -22,7 +22,7 @@ The live production portal (`https://phytoguarddl.cdfd.org.in`) runs **three sel
 |---|---|---|---|
 | **Fast Proteome (`fast_496d`)** *(default, CPU)* | `496-D` (`20` AAC + `400` DPC + `52` Pfam channels + `24` Biophysics) → 5-Model Stack (`MLP 256→128`, `XGBoost d=6/350`, `HistGBM d=8/300`, `ExtraTrees d=26/200`, `RF d=26/200`) + `LogisticRegression (C=1.0)` | `t = 0.3731` | `0.9708` held-out AUROC (`N = 73,928`), `0.9587` AUPRC, `0.0056` ECE, `~228.1 seq/s` |
 | **Remote-Homolog (`cdhit40_1156d`)** *(CPU)* | `1,156-D` (`496-D` + NMBroto `120-D` + CTD `147-D` + Reduced-Alphabet TPC `343-D` + CKSAAP `50-D`) → `PCA-RBF-SVM` + 3 Tree Learners (`8.97 MB`) | `t = 0.6000` | Lifts unseen `<70%` 2024–2026 Clean-HK proteins from `0.8686` → **`0.9361 AUROC`** (DeLong `P = 0.0218`) |
-| **ESM-2 650M PLM (`esm2_650m_gpu`)** *(Live A100 GPU)* | `5,120-D` multi-pool (`Mean+Max+SD+Min` layer 33 of `esm2_t33_650M_UR50D`) → `PCA(256)` + 5-Model Stack on internal NVIDIA A100-SXM4-40GB (`auto-CPU fallback`) | `t = 0.4850` | **`0.9764` 5-fold OOF AUROC** (`0.9021` CD-HIT 40% subset; `0.9911` 13-species hybrid AUROC) |
+| **ESM-2 650M PLM (`esm2_650m_gpu`)** *(Live A100 GPU)* | `5,120-D` multi-pool (`Mean+Max+SD+Min` layer 33 of `esm2_t33_650M_UR50D`) → `PCA(256)` + 5-Model Stack on internal NVIDIA A100-SXM4-40GB (`auto-CPU fallback`) | `t = 0.6000` *(Bayes 1:2)* | **`0.9876` unseen 2024–2026 AUROC** (`0.9813` `<70%`, `0.9524` `<40%`; strict CD-HIT 40% 5-fold `0.8757` AUROC) |
 
 ### Key Web Portal Features
 - **Flexible Inputs:** Single protein FASTA (`>=30 aa`), automatic 6-frame ATG ORF translation for coding nucleotide CDS/mRNA (`>=90 bp`), direct TAIR/UniProtKB/NCBI accession resolver, Pairwise `A vs B` comparator (`/compare`), and asynchronous whole-proteome screening up to `50,000` sequences (`/?job=pg_job_xxxx`, 7-day bookmarks).
@@ -67,7 +67,7 @@ python3 phytoguarddl_client.py --url https://phytoguarddl.cdfd.org.in --fasta ex
 python3 phytoguarddl_client.py --url https://phytoguarddl.cdfd.org.in --fasta examples/sample_proteins.fasta --engine cdhit40_1156d --threshold 0.60 --out predictions_cdhit40.tsv
 
 # 3. Live NVIDIA A100 ESM-2 650M GPU engine (5,120-D multi-pool)
-python3 phytoguarddl_client.py --url https://phytoguarddl.cdfd.org.in --fasta examples/sample_proteins.fasta --engine esm2_650m_gpu --threshold 0.485 --out predictions_esm2_gpu.tsv
+python3 phytoguarddl_client.py --url https://phytoguarddl.cdfd.org.in --fasta examples/sample_proteins.fasta --engine esm2_650m_gpu --threshold 0.60 --out predictions_esm2_gpu.tsv
 ```
 
 ---
@@ -101,7 +101,7 @@ If you use **PhytoGuardDL** in your research, please cite:
   author    = {Eerapagula, Ramesh and Mahato, Ajay Kumar},
   title     = {PhytoGuardDL: Unified Two-Phase Deep Learning and Ensemble Stacking Web Server for Plant Stress, Immunity, and Crosstalk Gene Discovery},
   year      = {2026},
-  version   = {1.0.4},
+  version   = {1.0.5},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.25237769},
   url       = {https://doi.org/10.5281/zenodo.25237769}

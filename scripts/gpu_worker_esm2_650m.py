@@ -142,7 +142,13 @@ def infer(req: InferRequest, request: Request, x_phytoguard_token: str = Header(
     p_et = _bundle["et"].predict_proba(X_pca)[:, 1]
     p_rf = _bundle["rf"].predict_proba(X_pca)[:, 1]
     meta_X = np.column_stack([p_mlp, p_xgb, p_hgb, p_et, p_rf]).astype(np.float32)
-    p_ens = _bundle["meta_lr"].predict_proba(meta_X)[:, 1]
+    p_raw = np.clip(_bundle["meta_lr"].predict_proba(meta_X)[:, 1], 1e-6, 1.0 - 1e-6)
+    prior_shift = float(_bundle.get("prior_shift", 0.0))
+    if prior_shift != 0.0:
+        logits = np.log(p_raw / (1.0 - p_raw)) + prior_shift
+        p_ens = 1.0 / (1.0 + np.exp(-logits))
+    else:
+        p_ens = p_raw
     p2_probs = _bundle["p2_axis"].predict_proba(X_pca)
 
     _total_inferred += n

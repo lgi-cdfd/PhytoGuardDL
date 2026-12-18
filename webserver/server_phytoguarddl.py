@@ -402,14 +402,14 @@ import urllib.error as _urlerr
 GPU_WORKER_URL = os.environ.get("PHYTOGUARD_GPU_URL", "").rstrip("/")
 GPU_WORKER_TOKEN = os.environ.get("PHYTOGUARD_GPU_TOKEN", "")
 GPU_MAX_BATCH = 1000
-_gpu_status_cache = {"ts": 0.0, "data": {"online": False, "engine": "esm2_650m_gpu", "gpu": "offline", "threshold": 0.4850}}
+_gpu_status_cache = {"ts": 0.0, "data": {"online": False, "engine": "esm2_650m_gpu", "gpu": "offline", "threshold": 0.6000}}
 
 def _get_gpu_worker_status(force: bool = False):
     now = time.time()
     if not force and (now - _gpu_status_cache["ts"]) < 30.0:
         return _gpu_status_cache["data"]
     if not GPU_WORKER_URL or not GPU_WORKER_TOKEN:
-        data = {"online": False, "engine": "esm2_650m_gpu", "gpu": "unconfigured", "threshold": 0.4850}
+        data = {"online": False, "engine": "esm2_650m_gpu", "gpu": "unconfigured", "threshold": 0.6000}
         _gpu_status_cache["ts"] = now
         _gpu_status_cache["data"] = data
         return data
@@ -428,11 +428,11 @@ def _get_gpu_worker_status(force: bool = False):
             "embedding_dim": payload.get("embedding_dim", 5120),
             "gpu": payload.get("gpu", "NVIDIA A100-SXM4-40GB"),
             "vram_used_mb": payload.get("vram_used_mb", 0.0),
-            "threshold": float(payload.get("threshold", 0.4850)),
+            "threshold": float(payload.get("threshold", 0.6000)),
             "cv_metrics": payload.get("cv_metrics", {}),
         }
     except Exception:
-        data = {"online": False, "engine": "esm2_650m_gpu", "gpu": "offline (auto-CPU fallback)", "threshold": 0.4850}
+        data = {"online": False, "engine": "esm2_650m_gpu", "gpu": "offline (auto-CPU fallback)", "threshold": 0.6000}
     _gpu_status_cache["ts"] = now
     _gpu_status_cache["data"] = data
     return data
@@ -443,7 +443,7 @@ def _call_gpu_worker_infer(seq_pairs):
         raise RuntimeError("GPU worker not configured")
     all_ens, all_mlp, all_xgb, all_hgb, all_et, all_rf, all_p2 = [], [], [], [], [], [], []
     gpu_name = "NVIDIA A100-SXM4-40GB"
-    gpu_thresh = 0.4850
+    gpu_thresh = 0.6000
     total_ms = 0.0
     chunk_sz = 100
     for i in range(0, len(seq_pairs), chunk_sz):
@@ -1067,6 +1067,16 @@ def _build_prediction_record(name, seq_clean, ens_score, score_mlp, score_xgb, s
     }
 
 
+def _score_496d_single(vec496):
+    s_mlp = float(mlp_model.predict_proba(scaler.transform(vec496))[0, 1])
+    s_xgb = _predict_xgb_prob(vec496)
+    s_hgb = float(hgb_model.predict_proba(vec496)[0, 1])
+    s_et = float(et_model.predict_proba(vec496)[0, 1])
+    s_rf = float(rf_model.predict_proba(vec496)[0, 1])
+    bv = np.array([[s_mlp, s_xgb, s_hgb, s_et, s_rf]], dtype=np.float32)
+    return float(meta_lr_model.predict_proba(bv)[0, 1])
+
+
 def predict_sequence(seq, name="query", threshold=None, mode="full", input_type="auto", engine="fast_496d"):
     if meta_lr_model is None:
         raise HTTPException(503, f"Production model unavailable: {MODEL_LOAD_ERROR or 'not loaded'}")
@@ -1132,14 +1142,19 @@ def predict_sequence(seq, name="query", threshold=None, mode="full", input_type=
         ens_score = float(meta_lr_model.predict_proba(base_vec)[0, 1])
         p2_axis_probs = p2_axis_model.predict_proba(vec496)[0]
 
-    attribution, active_motifs = _compute_attribution_and_motifs(vec496, ens_score)
+    att_base = ens_score if eff_engine == "fast_496d" else _score_496d_single(vec496)
+    attribution, active_motifs = _compute_attribution_and_motifs(vec496, att_base)
     rec = _build_prediction_record(name, seq_clean, ens_score, score_mlp, score_xgb, score_hgb, score_et, score_rf, p2_axis_probs, thresh_override=eff_thresh, mode=mode, attribution=attribution, active_motifs=active_motifs)
     rec["engine"] = eff_engine
+    if eff_engine != "fast_496d":
+        rec["attribution_basis"] = f"Auxiliary 496-D biological channel ablation (ΔP relative to 496-D baseline P={att_base:.4f})"
     if gpu_node_used:
-        rec["gpu_node"] = f"{gpu_node_used} (ESM-2 650M · 5,120-D)"
+        rec["gpu_node"] = f"{gpu_node_used} (ESM-2 650M · 5,120-D · Bayes 1:2)"
         rec["gpu_elapsed_ms"] = gpu_elapsed_ms
     if gpu_fallback:
         rec["gpu_fallback"] = True
+        fb_msg = "NVIDIA A100 GPU worker is temporarily unavailable; automatically executed on the Fast 496-D CPU engine."
+        rec["warning"] = f"{rec['warning']} | {fb_msg}" if rec.get("warning") else fb_msg
     rec["input_molecule"] = "Nucleotide (CDS/mRNA Auto-Translated)" if trans_info else "Protein"
     if trans_info:
         rec["translation_info"] = trans_info
@@ -1190,6 +1205,7 @@ def predict_sequence_batch(records, threshold=None, mode="full", input_type="aut
             req_eng = str(engine or "fast_496d").lower()
             gpu_node_blk = None
             gpu_fb_blk = False
+            gpu_limit_blk = (req_eng == "esm2_650m_gpu" and len(valid_seqs) > GPU_MAX_BATCH)
             X_blk = np.vstack([extract_496d_vector(s) for s in valid_seqs[start:end]]).astype(np.float32)
             if req_eng == "esm2_650m_gpu" and len(valid_seqs) <= GPU_MAX_BATCH:
                 try:
@@ -1237,7 +1253,8 @@ def predict_sequence_batch(records, threshold=None, mode="full", input_type="aut
                 orig_idx = valid_indices[start + k]
                 att_k, mot_k = (None, None)
                 if len(valid_seqs) <= 15:
-                    att_k, mot_k = _compute_attribution_and_motifs(X_blk[k : k + 1], float(p_ens[k]))
+                    att_base_k = float(p_ens[k]) if eff_engine == "fast_496d" else _score_496d_single(X_blk[k : k + 1])
+                    att_k, mot_k = _compute_attribution_and_motifs(X_blk[k : k + 1], att_base_k)
                 rec_k = _build_prediction_record(
                     valid_names[start + k], valid_seqs[start + k],
                     float(p_ens[k]), float(p_mlp[k]), float(p_xgb[k]),
@@ -1246,10 +1263,18 @@ def predict_sequence_batch(records, threshold=None, mode="full", input_type="aut
                     attribution=att_k, active_motifs=mot_k,
                 )
                 rec_k["engine"] = eff_engine
+                if eff_engine != "fast_496d":
+                    rec_k["attribution_basis"] = "Auxiliary 496-D biological channel ablation"
                 if gpu_node_blk:
-                    rec_k["gpu_node"] = f"{gpu_node_blk} (ESM-2 650M · 5,120-D)"
+                    rec_k["gpu_node"] = f"{gpu_node_blk} (ESM-2 650M · 5,120-D · Bayes 1:2)"
                 if gpu_fb_blk:
                     rec_k["gpu_fallback"] = True
+                    fb_msg = "NVIDIA A100 GPU worker unavailable; automatically executed on Fast 496-D CPU engine."
+                    rec_k["warning"] = f"{rec_k['warning']} | {fb_msg}" if rec_k.get("warning") else fb_msg
+                elif gpu_limit_blk:
+                    rec_k["gpu_fallback"] = True
+                    lim_msg = f"Batch ({len(valid_seqs):,} seqs) exceeds {GPU_MAX_BATCH:,}-sequence GPU limit; executed on Fast 496-D CPU engine."
+                    rec_k["warning"] = f"{rec_k['warning']} | {lim_msg}" if rec_k.get("warning") else lim_msg
                 tr_k = valid_trans[start + k]
                 rec_k["input_molecule"] = "Nucleotide (CDS/mRNA Auto-Translated)" if tr_k else "Protein"
                 if tr_k:
@@ -1465,7 +1490,7 @@ def health():
         "status": "online",
         "version": "1.0",
         "live_server_engine": "PhytoGuardDL Tri-Engine (Fast 496-D CPU + CD-HIT 40% 1,156-D CPU + Live A100 ESM-2 650M GPU)",
-        "esm2_gpu_benchmark": "Live A100 ESM-2 650M (5-Fold OOF AUROC 0.9764, CD-HIT 40% 0.9021; 13-Species Hybrid AUROC 0.9911, MCC 0.9335)",
+        "esm2_gpu_benchmark": "Live A100 ESM-2 650M (Bayes 1:2, t=0.60; Strict CD-HIT 40% 5-Fold AUROC 0.8757 / AUPRC 0.9120; Unseen 2024-2026 Clean-HK AUROC 0.9876, <70% 0.9813, <40% 0.9524)",
         "threshold": round(deploy_threshold, 4),
         "heldout_auroc": 0.9708,
         "heldout_auprc": 0.9587,

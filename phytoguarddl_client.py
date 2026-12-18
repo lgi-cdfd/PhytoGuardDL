@@ -65,7 +65,7 @@ if __name__ == "__main__":
     ap.add_argument("--name", default="query", help="Protein identifier")
     ap.add_argument("--fasta", help="Path to multi-FASTA file")
     ap.add_argument("--engine", default="fast_496d", choices=["fast_496d", "cdhit40_1156d", "esm2_650m_gpu"], help="Phase I engine (fast_496d, cdhit40_1156d, or esm2_650m_gpu)")
-    ap.add_argument("--threshold", type=float, default=None, help="Optional probability cutoff (defaults: 0.3731 fast_496d, 0.6000 cdhit40_1156d, 0.4850 esm2_650m_gpu)")
+    ap.add_argument("--threshold", type=float, default=None, help="Optional probability cutoff (defaults: 0.3731 fast_496d, 0.6000 cdhit40_1156d, 0.6000 esm2_650m_gpu)")
     ap.add_argument("--job", help="Retrieve a bookmarked batch Job ID")
     ap.add_argument("--out", help="Optional output TSV path")
     args = ap.parse_args()
